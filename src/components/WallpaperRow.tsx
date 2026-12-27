@@ -1,10 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Wallpaper } from "../lib/types";
 import WallpaperCard from "./WallpaperCard";
 import type { ContextMenuAction } from "./ContextMenu";
 import { useLang } from "../lib/LangContext";
-
-const ROW_HEIGHT = 190;
+import { ChevronLeft, ChevronRight, ArrowUpRight } from "lucide-react";
 
 interface Props {
   title: string;
@@ -39,11 +38,33 @@ export default function WallpaperRow({
   const { t } = useLang();
   const scrollerRef = useRef<HTMLDivElement>(null);
 
-  function scrollBy(dx: number) {
-    scrollerRef.current?.scrollBy({ left: dx, behavior: "smooth" });
+  const [edges, setEdges] = useState({ start: true, end: false });
+  function scrollBy(direction: number) {
+    const row = scrollerRef.current;
+    if (!row) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const gap = parseFloat(getComputedStyle(row).columnGap);
+    row.scrollBy({ left: direction * (row.clientWidth + gap), behavior: reduce ? "instant" : "smooth" });
   }
 
+  function updateEdges() {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const start = el.scrollLeft < 1;
+    const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+    setEdges((prev) => start === prev.start && end === prev.end ? prev : { start, end });
+  }
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    updateEdges();
+    const observer = new ResizeObserver(updateEdges);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [wallpapers.length, loading]);
+
   function handleScroll() {
+    updateEdges();
     const el = scrollerRef.current;
     if (!el || !onReachEnd) return;
     if (el.scrollLeft + el.clientWidth >= el.scrollWidth - 400) onReachEnd();
@@ -57,12 +78,12 @@ export default function WallpaperRow({
     const el = scrollerRef.current;
     if (!el) return;
     function onWheel(e: WheelEvent) {
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
         // At either end of the row the wheel goes back to scrolling the
         // page — otherwise the cursor resting on a row traps it in place.
         const atStart = el!.scrollLeft <= 0;
         const atEnd = el!.scrollLeft + el!.clientWidth >= el!.scrollWidth - 1;
-        if ((e.deltaY < 0 && atStart) || (e.deltaY > 0 && atEnd)) return;
+        if (Math.abs(e.deltaY) < 1 || (e.deltaY < 0 && atStart) || (e.deltaY > 0 && atEnd)) return;
         e.preventDefault();
         el!.scrollLeft += e.deltaY;
         handleScroll();
@@ -71,75 +92,31 @@ export default function WallpaperRow({
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onReachEnd]);
+  }, [onReachEnd, loading]);
 
   if (!loading && wallpapers.length === 0) return null;
 
   return (
-    <div className="group/row relative mb-8">
-      <h2 className="mb-3 text-sm font-medium uppercase tracking-wide" style={{ color: "var(--color-ink-faint)" }}>
-        {onTitleClick ? (
-          <button type="button" onClick={onTitleClick} className="cursor-pointer transition-colors hover:!text-[var(--color-accent)]">
-            {title}
-          </button>
-        ) : (
-          title
-        )}
-      </h2>
-
-      <button
-        type="button"
-        onClick={() => scrollBy(-ROW_HEIGHT * 2)}
-        aria-label={t("nav.scrollLeft")}
-        className="glass absolute -left-3 top-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full opacity-0 shadow-lg transition-opacity group-hover/row:opacity-100"
-        style={{ color: "var(--color-ink)" }}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M15 5l-7 7 7 7" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        onClick={() => scrollBy(ROW_HEIGHT * 2)}
-        aria-label={t("nav.scrollRight")}
-        className="glass absolute -right-3 top-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full opacity-0 shadow-lg transition-opacity group-hover/row:opacity-100"
-        style={{ color: "var(--color-ink)" }}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M9 5l7 7-7 7" />
-        </svg>
-      </button>
-
-      <div
-        ref={scrollerRef}
-        onScroll={handleScroll}
-        className="no-scrollbar flex gap-3 overflow-x-auto pb-1"
-        style={{ height: ROW_HEIGHT }}
-      >
-        {loading
-          ? Array.from({ length: 6 }).map((_, i) => (
-              <div
-                key={i}
-                className="shrink-0 animate-pulse rounded-2xl"
-                style={{ background: "var(--color-surface)", height: ROW_HEIGHT, width: ROW_HEIGHT * 1.6 }}
-              />
-            ))
-          : wallpapers.map((w) => (
-              <WallpaperCard
-                key={w.id}
-                wallpaper={w}
-                favorite={isFavorite(w.id)}
-                fixedHeight={ROW_HEIGHT}
-                contextMenuActions={contextMenuActions}
-                onOpen={(wallpaper) => onOpen(wallpaper, wallpapers)}
-                onToggleFavorite={onToggleFavorite}
-                onToast={onToast}
-              />
-            ))}
-        {loadingMore && (
-          <div className="shrink-0 animate-pulse rounded-2xl" style={{ background: "var(--color-surface)", height: ROW_HEIGHT, width: ROW_HEIGHT * 1.6 }} />
+    <section className="shelf">
+      <div className="row-head">
+        <h2>{onTitleClick ? <button type="button" onClick={onTitleClick}>{title}</button> : title}</h2>
+        {onTitleClick && <button type="button" className="row-more" onClick={onTitleClick}>{t("home.more")}<ArrowUpRight size={16} /></button>}
+        {!(edges.start && edges.end) && (
+          <div className="row-arrows">
+            <button type="button" disabled={edges.start} aria-label={t("nav.scrollLeft")} onClick={() => scrollBy(-1)}><ChevronLeft /></button>
+            <button type="button" disabled={edges.end} aria-label={t("nav.scrollRight")} onClick={() => scrollBy(1)}><ChevronRight /></button>
+          </div>
         )}
       </div>
-    </div>
+      <div ref={scrollerRef} onScroll={handleScroll} className="row-track no-scrollbar">
+        {loading ? Array.from({ length: 5 }, (_, i) => <div key={i} className="skeleton" />)
+          : wallpapers.map((w) => (
+            <WallpaperCard key={w.id} wallpaper={w} favorite={isFavorite(w.id)} inRow
+              contextMenuActions={contextMenuActions} onOpen={(wallpaper) => onOpen(wallpaper, wallpapers)}
+              onToggleFavorite={onToggleFavorite} onToast={onToast} />
+          ))}
+        {loadingMore && <div className="skeleton" />}
+      </div>
+    </section>
   );
 }

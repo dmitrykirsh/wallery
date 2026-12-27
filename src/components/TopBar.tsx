@@ -1,9 +1,15 @@
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Clock3, Flame, Heart, History, House, LayoutGrid, Menu, Search, Settings, Shuffle, Sparkles, Trophy, Wallpaper, X, type LucideIcon } from "lucide-react";
 import { useLang } from "../lib/LangContext";
+import type { Filters, Sorting, TopRange } from "../lib/types";
+import type { View } from "../App";
 
 interface Props {
   query: string;
+  view: View;
+  filters: Filters;
+  onQuickSort: (sorting: Sorting, topRange?: TopRange) => void;
+  onOpenRecommendations: () => void;
   favoritesCount: number;
   slideshowActive: boolean;
   canGoBack: boolean;
@@ -18,7 +24,7 @@ interface Props {
 }
 
 export default function TopBar({
-  query,
+  query, view, filters, onQuickSort, onOpenRecommendations,
   favoritesCount,
   slideshowActive,
   canGoBack,
@@ -32,170 +38,87 @@ export default function TopBar({
   onOpenSettings,
 }: Props) {
   const [value, setValue] = useState(query);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   const { t } = useLang();
 
-  // Reflect a tag click / quick-search elsewhere in the app — otherwise the
-  // input keeps showing whatever was last typed here instead of what's
-  // actually being searched.
-  useEffect(() => setValue(query), [query]);
+  useEffect(() => setValue(query), [query, view, filters.sorting]);
+  useEffect(() => {
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenuOpen(false);
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !document.querySelector('[aria-modal="true"]')) {
+        event.preventDefault();
+        input.current?.focus();
+        input.current?.select();
+      }
+    }
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, []);
+
+  const sort = view === "results" && !query ? filters.sorting : null;
+  const hot = sort === "toplist" && filters.topRange === "1w";
+
+  function item(icon: LucideIcon, label: string, action: () => void, current = false, badge?: number) {
+    const Icon = icon;
+    return (
+      <button type="button" className="nav-item" aria-label={label} title={label}
+        aria-current={current ? "page" : undefined} onClick={() => { setMenuOpen(false); action(); }}>
+        <Icon size={20} /><span>{label}</span>
+        {!!badge && <span className="nav-count">{badge}</span>}
+      </button>
+    );
+  }
 
   return (
-    <header className="glass-strong sticky top-0 z-40 flex items-center gap-4 px-6 py-3">
-      <motion.button
-        type="button"
-        whileTap={{ scale: 0.92 }}
-        onClick={onLogo}
-        aria-label="Wallery"
-        title="Wallery"
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-        style={{ background: "var(--gradient-accent)" }}
-      >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-          <circle cx="8" cy="8" r="2.6" fill="var(--color-accent-ink)" />
-          <path
-            d="M2.5 17.5 8.5 10l3.6 4.2 2.4-2.9L21.5 19H2.5Z"
-            fill="var(--color-accent-ink)"
-            stroke="var(--color-accent-ink)"
-            strokeWidth="0.5"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </motion.button>
+    <>
+      {menuOpen && <button className="menu-shade" type="button" aria-label={t("lightbox.close")} onClick={() => setMenuOpen(false)} />}
+      <aside className="rail" data-open={menuOpen}>
+        <button type="button" onClick={() => { setMenuOpen(false); onLogo(); }} className="brand" aria-label="Wallery">
+          <svg width="37" height="32" viewBox="0 0 42 34" fill="none" aria-hidden="true">
+            <path d="M1 4h9l7 17-4 10z" fill="#61bfae"/>
+            <path d="M13 31 24 4h-9L9 20zM29 31 41 4h-9l-7 17z" fill="currentColor"/>
+            <path d="m20 14 4-10 9 17-4 10z" fill="#56ad9e"/>
+          </svg>
+          <span>Wallery</span>
+        </button>
+        <nav>
+          {item(House, t("nav.home"), onLogo, view === "home")}
+          {item(Sparkles, t("settings.recTitle"), onOpenRecommendations, view === "recommendations")}
+          <h2>{t("nav.browse")}</h2>
+          {item(Clock3, t("quick.latest"), () => onQuickSort("date_added"), sort === "date_added")}
+          {item(Flame, t("quick.hot"), () => onQuickSort("toplist","1w"), hot)}
+          {item(Trophy, t("quick.toplist"), () => onQuickSort("toplist","1y"), sort === "toplist" && !hot)}
+          {item(Shuffle, t("quick.random"), () => onQuickSort("random"), sort === "random")}
+          <h2>{t("nav.library")}</h2>
+          {item(Heart, t("nav.favorites"), onOpenFavorites, view === "favorites", favoritesCount)}
+          {item(History, t("nav.recent"), onOpenHistory, view === "history")}
+        </nav>
+        <div className="rail-foot">{item(Settings, t("nav.settings"), onOpenSettings)}</div>
+      </aside>
 
-      <motion.button
-        type="button"
-        whileTap={canGoBack ? { scale: 0.9 } : undefined}
-        onClick={onBack}
-        disabled={!canGoBack}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-colors disabled:cursor-default"
-        style={{
-          borderColor: "var(--color-border)",
-          color: canGoBack ? "var(--color-ink-muted)" : "var(--color-ink-faint)",
-          opacity: canGoBack ? 1 : 0.4,
-        }}
-        aria-label={t("nav.back")}
-        title={t("nav.back")}
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M15 5l-7 7 7 7" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </motion.button>
-
-      <form
-        className="flex flex-1 items-center gap-2 rounded-full border px-4 py-2"
-        style={{ borderColor: "var(--color-border)", background: "var(--color-surface-2)" }}
-        onSubmit={(e) => {
-          e.preventDefault();
+      <header className="toolbar">
+        <button className="menu-trigger tool" type="button" aria-label={t("nav.menu")} aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu /></button>
+        {canGoBack && <button type="button" className="tool back" onClick={onBack} aria-label={t("nav.back")} title={t("nav.back")}><ArrowLeft /></button>}
+        <form className="searchbox" role="search" onSubmit={(event) => {
+          event.preventDefault();
+          input.current?.blur();
           onSearch(value.trim());
-        }}
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" style={{ color: "var(--color-ink-faint)" }}>
-          <circle cx="7" cy="7" r="5.2" stroke="currentColor" strokeWidth="1.4" fill="none" />
-          <path d="M11 11L14.5 14.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-        </svg>
-        <input
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder={t("app.searchPlaceholder")}
-          className="flex-1 bg-transparent text-sm outline-none"
-          style={{ color: "var(--color-ink)" }}
-        />
-      </form>
-
-      <motion.button
-        type="button"
-        whileTap={{ scale: 0.9 }}
-        onClick={onOpenFavorites}
-        className="relative flex h-9 w-9 items-center justify-center rounded-full border transition-colors"
-        style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-        aria-label={t("nav.favorites")}
-        title={t("nav.favorites")}
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-          <path d="M12 21s-7.5-4.6-10-9.3C0.3 8 1.7 4 5.6 3.2 8 2.7 10.4 4 12 6.3 13.6 4 16 2.7 18.4 3.2 22.3 4 23.7 8 22 11.7 19.5 16.4 12 21 12 21Z" />
-        </svg>
-        {favoritesCount > 0 && (
-          <span
-            className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-xs font-medium"
-            style={{ background: "var(--color-favorite)", color: "var(--color-accent-ink)", fontVariantNumeric: "tabular-nums" }}
-          >
-            {favoritesCount}
-          </span>
-        )}
-      </motion.button>
-
-      <motion.button
-        type="button"
-        whileTap={{ scale: 0.9 }}
-        onClick={onOpenHistory}
-        className="flex h-9 w-9 items-center justify-center rounded-full border transition-colors"
-        style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-        aria-label={t("nav.history")}
-        title={t("nav.history")}
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-          <rect x="3.5" y="7.5" width="13" height="13" rx="2" />
-          <path d="M7.5 7.5V5.5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" strokeLinejoin="round" />
-        </svg>
-      </motion.button>
-
-      <motion.button
-        type="button"
-        whileTap={{ scale: 0.9 }}
-        onClick={onOpenSlideshow}
-        className="relative flex h-9 w-9 items-center justify-center rounded-full border transition-colors"
-        style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-        aria-label={t("nav.slideshow")}
-        title={t("nav.slideshow")}
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-          <circle cx="12" cy="12" r="9" />
-          <path d="M12 7v5l3.5 2" strokeLinecap="round" />
-        </svg>
-        {slideshowActive && (
-          <span
-            className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full"
-            style={{ background: "var(--gradient-accent)" }}
-          />
-        )}
-      </motion.button>
-
-      <motion.button
-        type="button"
-        whileTap={{ scale: 0.9 }}
-        onClick={onOpenWidgets}
-        className="flex h-9 w-9 items-center justify-center rounded-full border transition-colors"
-        style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-        aria-label={t("nav.widgets")}
-        title={t("nav.widgets")}
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-          <rect x="3.5" y="3.5" width="7" height="7" rx="1.6" />
-          <rect x="13.5" y="3.5" width="7" height="7" rx="1.6" />
-          <rect x="3.5" y="13.5" width="7" height="7" rx="1.6" />
-          <rect x="13.5" y="13.5" width="7" height="7" rx="1.6" />
-        </svg>
-      </motion.button>
-
-      <motion.button
-        type="button"
-        whileTap={{ scale: 0.9 }}
-        onClick={onOpenSettings}
-        className="flex h-9 w-9 items-center justify-center rounded-full border transition-colors"
-        style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-        aria-label={t("nav.settings")}
-        title={t("nav.settings")}
-      >
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
-          <path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7Z" stroke="currentColor" strokeWidth="1.5" />
-          <path
-            d="M19.4 13a7.6 7.6 0 0 0 0-2l1.9-1.5-2-3.4-2.2.9a7.7 7.7 0 0 0-1.7-1L15 3.5h-4l-.4 2.4a7.7 7.7 0 0 0-1.7 1l-2.2-.9-2 3.4L6.6 11a7.6 7.6 0 0 0 0 2l-1.9 1.5 2 3.4 2.2-.9c.5.4 1.1.8 1.7 1L11 20.5h4l.4-2.4c.6-.2 1.2-.6 1.7-1l2.2.9 2-3.4L19.4 13Z"
-            stroke="currentColor"
-            strokeWidth="1.3"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </motion.button>
-    </header>
+        }}>
+          <button type="submit" aria-label={t("filter.results")}><Search size={20} /></button>
+          <input ref={input} value={value} onChange={(e) => setValue(e.target.value)}
+            aria-label={t("app.searchPlaceholder")} placeholder={t("app.searchPlaceholder")} />
+          {value ? <button type="button" aria-label={t("nav.clear")} onClick={() => { setValue(""); input.current?.focus(); }}><X size={17} /></button> : <kbd>Ctrl K</kbd>}
+        </form>
+        <div className="toolbar-actions">
+          <button className="tool" type="button" aria-label={t("nav.slideshow")} title={t("nav.slideshow")} onClick={onOpenSlideshow}>
+            <Wallpaper size={19} /><span>{t("nav.auto")}</span>{slideshowActive && <i />}
+          </button>
+          <button className="tool" type="button" aria-label={t("nav.widgets")} title={t("nav.widgets")} onClick={onOpenWidgets}>
+            <LayoutGrid size={18} /><span>{t("nav.widgets")}</span>
+          </button>
+        </div>
+      </header>
+    </>
   );
 }

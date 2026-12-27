@@ -1,3 +1,5 @@
+import { Wallpaper } from "lucide-react";
+import { useDialog } from "../lib/useDialog";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { RESOLUTIONS, COLORS } from "../lib/filters";
@@ -27,6 +29,7 @@ interface Props {
 }
 
 export default function SlideshowModal({ rules, apiKey, nsfwAllowed, sketchyAllowed, onSave, onClose }: Props) {
+  const dialog = useDialog(onClose);
   const { t } = useLang();
   const [draft, setDraft] = useState(rules);
   const [expandedId, setExpandedId] = useState<string | null>(rules[0]?.id ?? null);
@@ -51,21 +54,22 @@ export default function SlideshowModal({ rules, apiKey, nsfwAllowed, sketchyAllo
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
       <motion.div
+        ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t("slideshow.title")}
         onClick={(e) => e.stopPropagation()}
         initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.18 }}
         className="glass-strong max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-3xl p-6"
       >
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <h2 className="font-serif font-semibold text-heading" style={{ color: "var(--color-ink)" }}>
-            {t("slideshow.title")}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="dialog-heading font-semibold text-heading" style={{ color: "var(--color-ink)" }}>
+            <Wallpaper size={22} />{t("slideshow.title")}
           </h2>
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={addRule}
-              className="rounded-full px-3 py-1.5 text-sm font-medium"
+              className="rounded-lg px-3 py-2 text-sm font-medium"
               style={{ background: "var(--gradient-accent)", color: "var(--color-accent-ink)" }}
             >
               + {t("action.addRule")}

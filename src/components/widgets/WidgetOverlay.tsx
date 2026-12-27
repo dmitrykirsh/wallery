@@ -9,7 +9,7 @@ interface Props {
   id: string;
 }
 
-/** Rendered inside its own transparent, click-through, always-on-top
+/** Rendered inside its own transparent, click-through desktop
  * window (see lib/widgetWindow.ts) — one per active widget. This is NOT
  * mounted inside the normal app tree; main.tsx routes straight here for
  * any window whose URL is "#/widget/<id>", skipping the rest of the app
@@ -23,12 +23,18 @@ interface Props {
  * the editor arrive over the "style-update" event rather than requiring
  * a reload, so the preview here matches what's on screen exactly. */
 export default function WidgetOverlay({ id }: Props) {
-  const widget = loadWidgets().find((w) => w.id === id);
+  const [widget] = useState(() => loadWidgets().find((w) => w.id === id));
+  const [, refreshLocale] = useState(0);
   const [style, setStyle] = useState<ClockStyle | null>(widget?.style ?? null);
 
   useEffect(() => {
+    const onLanguage = (event: StorageEvent) => {
+      if (event.key === "wallery:lang") refreshLocale(n => n + 1);
+    };
+    window.addEventListener("storage", onLanguage);
     const unlisten = listen<ClockStyle>("style-update", (e) => setStyle(normalizeClockStyle(e.payload)));
     return () => {
+      window.removeEventListener("storage", onLanguage);
       unlisten.then((f) => f());
     };
   }, []);

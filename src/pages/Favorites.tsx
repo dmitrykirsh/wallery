@@ -1,3 +1,4 @@
+import { Heart } from "lucide-react";
 import WallpaperGrid from "../components/WallpaperGrid";
 import { useLang } from "../lib/LangContext";
 import { isTauri } from "../lib/tauri";
@@ -16,9 +17,9 @@ interface Props {
 export default function Favorites({ cacheEnabled, onCacheEnabledChange, favorites, isFavorite, onOpen, onToggleFavorite, onToast }: Props) {
   const { t } = useLang();
   return (
-    <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6">
+    <div className="page">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <h1 className="font-serif font-semibold text-heading-lg" style={{ color: "var(--color-ink)" }}>
+        <h1 className="font-semibold text-heading-lg" style={{ color: "var(--color-ink)" }}>
           {t("favorites.title")}
         </h1>
         {isTauri() && (
@@ -50,7 +51,8 @@ export default function Favorites({ cacheEnabled, onCacheEnabledChange, favorite
       </div>
 
       {favorites.length === 0 ? (
-        <div className="py-16 text-center text-sm" style={{ color: "var(--color-ink-faint)" }}>
+        <div className="empty-state" style={{ color: "var(--color-ink-faint)" }}>
+          <Heart size={38} className="text-accent" />
           {t("empty.favorites")}
         </div>
       ) : (

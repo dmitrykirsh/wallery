@@ -1,40 +1,25 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { useLang } from "../lib/LangContext";
 import { shuffledTags } from "../lib/tags";
 
-// Shown all at once, no progressive reveal — a fixed, scannable count
-// instead of an infinite-scrolling list of tags.
-const VISIBLE_COUNT = 60;
-const SIZE_CLASSES = ["text-sm opacity-70", "text-base opacity-85", "text-lg opacity-100 font-medium"];
-
-interface Props {
-  onSelect: (tag: string) => void;
-  includeNsfw?: boolean;
-}
-
-export default function TagCloud({ onSelect, includeNsfw }: Props) {
-  // Re-shuffled when includeNsfw flips (not on every render) so disabling
-  // NSFW actually drops nsfw-leaning tag names from the cloud too.
-  const pool = useMemo(() => shuffledTags(includeNsfw), [includeNsfw]);
-  const visible = pool.slice(0, VISIBLE_COUNT);
-
+export default function TagCloud({ onSelect, includeNsfw }: { onSelect: (tag: string) => void; includeNsfw?: boolean }) {
+  const { t } = useLang();
+  const tags = useMemo(() => shuffledTags(includeNsfw).slice(0, 60), [includeNsfw]);
+  const [expanded, setExpanded] = useState(false);
   return (
-    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-3 px-6 pb-10">
-      {visible.map((tag, i) => {
-        const sizeClass = SIZE_CLASSES[(i * 7 + tag.length) % SIZE_CLASSES.length];
-        return (
-          <button
-            key={tag}
-            type="button"
-            onClick={() => onSelect(tag)}
-            className={`cursor-pointer transition-colors hover:!opacity-100 ${sizeClass}`}
-            style={{ color: "var(--color-ink-muted)" }}
-            onMouseEnter={(e) => (e.currentTarget.style.color = "var(--color-accent)")}
-            onMouseLeave={(e) => (e.currentTarget.style.color = "var(--color-ink-muted)")}
-          >
-            #{tag}
-          </button>
-        );
-      })}
-    </div>
+    <section className="topics">
+      <div className="row-head">
+        <h2>{t("home.tags")}</h2>
+        <button type="button" className="row-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}{t(expanded ? "home.less" : "home.more")}
+        </button>
+      </div>
+      <div className={expanded ? "tags expanded" : "tags no-scrollbar"}>
+        {tags.map((tag) => (
+          <button type="button" key={tag} onClick={() => onSelect(tag)}><span>#</span>{tag}</button>
+        ))}
+      </div>
+    </section>
   );
 }

@@ -1,7 +1,6 @@
 // Whether Wallhaven's API answered the last time we asked. api.ts reports
 // into this; the UI reads it to decide between "browse as usual" and the
-// "site is down, your favorites are still here" screen — and the Lightbox
-// uses it to prefer a favorite's offline copy over waiting on failed retries.
+// "site is down, your favorites are still here" screen.
 let down = false;
 const listeners = new Set<() => void>();
 

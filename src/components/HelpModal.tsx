@@ -1,3 +1,4 @@
+import { useDialog } from "../lib/useDialog";
 import { motion } from "framer-motion";
 import { getHelp } from "../lib/help";
 import { useLang } from "../lib/LangContext";
@@ -7,12 +8,14 @@ interface Props {
 }
 
 export default function HelpModal({ onClose }: Props) {
+  const dialog = useDialog(onClose);
   const { t, lang } = useLang();
   const sections = getHelp(lang);
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4" onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <motion.div
+        ref={dialog} tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={t("settings.help")}
@@ -24,7 +27,7 @@ export default function HelpModal({ onClose }: Props) {
       >
         <div className="mb-3 flex items-start justify-between gap-2">
           <div>
-            <h2 className="font-serif font-semibold text-heading" style={{ color: "var(--color-ink)" }}>
+            <h2 className="font-semibold text-heading" style={{ color: "var(--color-ink)" }}>
               {t("settings.help")}
             </h2>
             <p className="text-xs" style={{ color: "var(--color-ink-muted)" }}>

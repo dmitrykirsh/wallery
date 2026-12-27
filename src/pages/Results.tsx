@@ -143,8 +143,13 @@ export default function Results({
   }, [page, lastPage, requestKey, apiKey]);
 
   return (
-    <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6">
-      <div className="sticky top-16 z-20 mb-5 py-2">
+    <div className="page">
+      <h1 className="mb-4 text-heading-lg font-semibold">
+        {filters.query ? t("filter.results") : filters.sorting === "toplist"
+          ? t(filters.topRange === "1w" ? "quick.hot" : "quick.toplist")
+          : filters.sorting === "date_added" ? t("quick.latest") : filters.sorting === "random" ? t("quick.random") : t(`sort.${filters.sorting}`)}
+      </h1>
+      <div className="filter-dock">
         <FilterBar filters={filters} onChange={onFiltersChange} nsfwAllowed={nsfwAllowed} sketchyAllowed={sketchyAllowed} />
       </div>
 
@@ -164,7 +169,7 @@ export default function Results({
       ) : (
         error && (
           <p className="mb-4 text-sm" style={{ color: "var(--color-accent-2)" }}>
-            {error}
+            {error} <button type="button" className="chip ml-2" onClick={() => setRetryNonce((n) => n + 1)}>{t("apiDown.retry")}</button>
           </p>
         )
       )}
@@ -186,7 +191,7 @@ export default function Results({
       )}
 
       {!loading && wallpapers.length === 0 && !error && (
-        <div className="py-16 text-center text-sm" style={{ color: "var(--color-ink-faint)" }}>
+        <div className="empty-state" style={{ color: "var(--color-ink-faint)" }}>
           {t("empty.nothingFound")}
         </div>
       )}

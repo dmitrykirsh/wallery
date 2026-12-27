@@ -114,16 +114,19 @@ export async function setAutostart(enabled: boolean, refresh = false): Promise<v
   else if (!enabled && currentlyEnabled) await disable();
 }
 
-/** Fetches an image through Rust's own HTTP client and returns it as a
- * base64 data URL — a last-resort path for when the webview's own network
- * stack refuses a direct <img> request that a plain HTTP client handles
- * fine. Throws outside Tauri (there's no separate HTTP client to fall back
- * to there). */
-export async function fetchImageDataUrl(url: string): Promise<string> {
-  if (!isTauri()) {
-    throw new Error(t("error.tauriOnlyCrop"));
-  }
-  return await invoke<string>("fetch_image_data_url", { url });
+// Coalesce overlapping opens (including StrictMode). The lightbox owns
+// its own object URL so closing one viewer cannot revoke another's image.
+const pendingPreviews = new Map<string, Promise<Blob>>();
+
+export function previewWallpaper(id: string, url: string, type: string, refresh = false): Promise<Blob> {
+  const key = JSON.stringify([id, url, refresh]);
+  const pending = pendingPreviews.get(key);
+  if (pending) return pending;
+  const request = invoke<ArrayBuffer | number[]>("preview_wallpaper", { id, url, refresh })
+    .then((data) => new Blob([Array.isArray(data) ? new Uint8Array(data) : data], { type }))
+    .finally(() => pendingPreviews.delete(key));
+  pendingPreviews.set(key, request);
+  return request;
 }
 
 /** Sets the wallpaper as the Windows lock screen picture. */

@@ -13,6 +13,7 @@ export interface RecommendationExtraFilters {
   categories: { general: boolean; anime: boolean; people: boolean };
   purities: { sfw: boolean; sketchy: boolean; nsfw: boolean };
   atleast: string | null;
+  resolutions?: string[];
   ratios: string[];
   colors: string[];
 }
@@ -72,20 +73,23 @@ export function useRecommendationFeed({ apiKey, nsfwAllowed, sketchyAllowed, rec
   const sortKey = JSON.stringify(sort);
   const sortParams = sort ? { order: sort.order, topRange: sort.topRange } : {};
 
-  const purities = {
-    // The feed's own purity filter narrows further, but never loosens —
-    // sketchy/nsfw still can't show up if the user hasn't allowed them
-    // globally in Settings.
-    sfw: true,
-    sketchy: sketchyAllowed && extraFilters.purities.sketchy,
-    nsfw: nsfwAllowed && extraFilters.purities.nsfw,
-  };
+  // The feed may narrow the global settings, never loosen them.
+  const sketchy = sketchyAllowed && extraFilters.purities.sketchy;
+  const nsfw = nsfwAllowed && extraFilters.purities.nsfw;
+  const purities = { sfw: extraFilters.purities.sfw || !(sketchy || nsfw), sketchy, nsfw };
+
+  function searchTerm(query: string, sorting: Sorting, page: number) {
+    return searchWallpapers({
+      ...defaultFilters(), ...extraFilters, query, purities, sorting, ...sortParams,
+    }, apiKey, page);
+  }
 
   useEffect(() => {
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const pickedTerms = pickRecommendationTerms(recommendationSettings);
     pagingRef.current = {};
+    setLoadingMore(false);
     setTerms(pickedTerms);
     setWallpapers([]);
     if (pickedTerms.length === 0) {
@@ -98,7 +102,7 @@ export function useRecommendationFeed({ apiKey, nsfwAllowed, sketchyAllowed, rec
       const picks = pickedTerms.map((term) => ({ term, ...(sort ? { sorting: sort.sorting, page: 1 } : pickSortAndPage()) }));
       Promise.all(
         picks.map(({ term, sorting, page }) =>
-          searchWallpapers({ ...defaultFilters(), query: term, categories: extraFilters.categories, atleast: extraFilters.atleast, ratios: extraFilters.ratios, colors: extraFilters.colors, purities, sorting, ...sortParams }, apiKey, page)
+          searchTerm(term, sorting, page)
             .then((res) => ({ ok: true as const, term, sorting, page, res }))
             .catch(() => ({ ok: false as const, term })),
         ),
@@ -129,7 +133,8 @@ export function useRecommendationFeed({ apiKey, nsfwAllowed, sketchyAllowed, rec
   }, [refreshKey, apiKey, nsfwAllowed, sketchyAllowed, recommendationSettings, extraKey, sortKey]);
 
   function loadMore() {
-    if (loadingMore) return;
+    if (loading || loadingMore) return;
+    const pages = pagingRef.current;
     const pending = terms.filter((term) => {
       const paging = pagingRef.current[term];
       return paging && paging.page < paging.lastPage;
@@ -140,20 +145,21 @@ export function useRecommendationFeed({ apiKey, nsfwAllowed, sketchyAllowed, rec
       pending.map((term) => {
         const paging = pagingRef.current[term];
         const next = paging.page + 1;
-        return searchWallpapers({ ...defaultFilters(), query: term, categories: extraFilters.categories, atleast: extraFilters.atleast, ratios: extraFilters.ratios, colors: extraFilters.colors, purities, sorting: paging.sorting, ...sortParams }, apiKey, next)
+        return searchTerm(term, paging.sorting, next)
           .then((res) => {
-            pagingRef.current[term] = { ...paging, page: next, lastPage: res.meta.last_page };
+            pages[term] = { ...paging, page: next, lastPage: res.meta.last_page };
             return res.data;
           })
           .catch(() => []);
       }),
     )
       .then((results) => {
+        if (pagingRef.current !== pages) return;
         const fresh = filterBlockedTags(filterExcluded(interleave(results)));
         recordShown(fresh.map((w) => w.id));
         setWallpapers((prev) => dedupeById([...prev, ...fresh]));
       })
-      .finally(() => setLoadingMore(false));
+      .finally(() => { if (pagingRef.current === pages) setLoadingMore(false); });
   }
 
   function removeWallpaper(id: string) {

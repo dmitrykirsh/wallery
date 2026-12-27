@@ -7,7 +7,6 @@
     "core:default",
     "opener:default",
     "dialog:default",
-    "autostart:default",
     "core:webview:allow-create-webview-window",
     "core:window:allow-available-monitors",
     "core:window:allow-close",

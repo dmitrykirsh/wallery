@@ -20,6 +20,7 @@ interface Props {
    * highlighted — for feeds that pick their own order until the user
    * chooses one (the recommendations page). */
   sortLabel?: string;
+  onSortChosen?: () => void;
 }
 
 const CATEGORY_KEY: Record<Category, "filter.general" | "filter.anime" | "filter.people"> = {
@@ -27,35 +28,6 @@ const CATEGORY_KEY: Record<Category, "filter.general" | "filter.anime" | "filter
   anime: "filter.anime",
   people: "filter.people",
 };
-
-interface PillColor {
-  fill: string;
-  border: string;
-}
-
-// Decorative differentiation only (category), or aligned with the same
-// purity colors used on the wallpaper card badge (sketchy/nsfw) so the same
-// state reads as the same color everywhere in the app, not just here.
-const CATEGORY_COLORS: Record<Category, PillColor> = {
-  general: { fill: "#4a3d31", border: "#8a7660" },
-  anime: { fill: "#4a3238", border: "#96707a" },
-  people: { fill: "#463d26", border: "#8f7a4f" },
-};
-
-const PURITY_COLORS: Record<Purity, PillColor> = {
-  sfw: { fill: "#333b31", border: "#7c8b79" },
-  sketchy: { fill: "#3d301a", border: "#c9963d" },
-  nsfw: { fill: "#33201a", border: "#c05a3e" },
-};
-
-function coloredChipStyle(active: boolean, color: PillColor): React.CSSProperties | undefined {
-  if (!active) return undefined;
-  return {
-    background: color.fill,
-    borderColor: color.border,
-    color: "var(--color-ink)",
-  };
-}
 
 const ICONS = {
   resolution: (
@@ -96,6 +68,7 @@ function OptionPill({ active, onClick, children }: { active: boolean; onClick: (
       type="button"
       whileTap={{ scale: 0.95 }}
       onClick={onClick}
+      aria-pressed={active}
       className="cursor-pointer whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
       style={
         active
@@ -108,7 +81,7 @@ function OptionPill({ active, onClick, children }: { active: boolean; onClick: (
   );
 }
 
-export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllowed, sortLabel }: Props) {
+export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllowed, sortLabel, onSortChosen }: Props) {
   const { t } = useLang();
   const [customW, setCustomW] = useState("");
   const [customH, setCustomH] = useState("");
@@ -129,7 +102,7 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
 
   function togglePurity(p: Purity) {
     const next = { ...filters.purities, [p]: !filters.purities[p] };
-    if (Object.values(next).every((v) => !v)) return;
+    if (!purities.some((key) => next[key])) return;
     onChange({ ...filters, purities: next });
   }
 
@@ -155,7 +128,7 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
   function applyCustomResolution() {
     const w = parseInt(customW, 10);
     const h = parseInt(customH, 10);
-    if (!w || !h) return;
+    if (!w || !h || w < 1 || h < 1) return;
     const res = `${w}x${h}`;
     if (isAtLeastMode) {
       onChange({ ...filters, atleast: res, resolutions: [] });
@@ -183,7 +156,7 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
   const purities: Purity[] = ["sfw", ...(sketchyAllowed ? (["sketchy"] as const) : []), ...(nsfwAllowed ? (["nsfw"] as const) : [])];
 
   return (
-    <div className="glass-strong flex flex-wrap items-center gap-1.5 rounded-2xl p-2">
+    <div className="filters flex flex-wrap items-center gap-2">
       {(Object.keys(CATEGORY_KEY) as Category[]).map((cat) => (
         <motion.button
           key={cat}
@@ -191,7 +164,7 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
           whileTap={{ scale: 0.96 }}
           className="chip"
           data-active={filters.categories[cat]}
-          style={coloredChipStyle(filters.categories[cat], CATEGORY_COLORS[cat])}
+          aria-pressed={filters.categories[cat]}
           onClick={() => toggleCategory(cat)}
         >
           {t(CATEGORY_KEY[cat])}
@@ -207,7 +180,7 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
           whileTap={{ scale: 0.96 }}
           className="chip"
           data-active={filters.purities[p]}
-          style={coloredChipStyle(filters.purities[p], PURITY_COLORS[p])}
+          aria-pressed={filters.purities[p]}
           onClick={() => togglePurity(p)}
         >
           {p.toUpperCase()}
@@ -216,7 +189,7 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
 
       <span className="mx-1 h-5 w-px" style={{ background: "var(--color-border)" }} />
 
-      <Dropdown label={t("filter.resolution")} icon={ICONS.resolution} active={!!filters.atleast || filters.resolutions.length > 0}>
+      <Dropdown label={filters.atleast ? `≥ ${filters.atleast}` : filters.resolutions.length === 1 ? filters.resolutions[0] : t("filter.resolution")} icon={ICONS.resolution} active={!!filters.atleast || filters.resolutions.length > 0}>
         <div className="mb-3 flex gap-1.5">
           <OptionPill active={isAtLeastMode} onClick={setAtLeastMode}>
             {t("filter.atLeast")}
@@ -228,7 +201,7 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
         <p className="mb-3 px-0.5 text-xs" style={{ color: "var(--color-ink-faint)" }}>
           {t("filter.yourScreenIs")} <strong style={{ color: "var(--color-ink)" }}>{screenResolution()}</strong>
         </p>
-        <div className="grid w-[440px] grid-cols-5 gap-x-3 gap-y-1">
+        <div className="grid resolution-options w-[440px] grid-cols-5 gap-x-3 gap-y-1">
           {RESOLUTION_GROUPS.map((group) => (
             <div key={group.label} className="flex flex-col gap-1">
               <p className="px-0.5 text-xs font-medium uppercase tracking-wide" style={{ color: "var(--color-ink-faint)" }}>
@@ -279,7 +252,7 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
         </div>
       </Dropdown>
 
-      <Dropdown label={t("filter.ratio")} icon={ICONS.ratio} active={filters.ratios.length > 0}>
+      <Dropdown label={filters.ratios.length === 1 ? filters.ratios[0].replace("x", ":") : t("filter.ratio")} icon={ICONS.ratio} active={filters.ratios.length > 0}>
         <div className="mb-3 flex gap-1.5">
           <OptionPill active={LANDSCAPE_RATIOS.every((r) => filters.ratios.includes(r)) && filters.ratios.length === LANDSCAPE_RATIOS.length} onClick={() => setRatioGroup(LANDSCAPE_RATIOS)}>
             {t("filter.allWide")}
@@ -288,7 +261,7 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
             {t("filter.allPortrait")}
           </OptionPill>
         </div>
-        <div className="grid w-[300px] grid-cols-4 gap-x-2 gap-y-1">
+        <div className="grid ratio-options w-[300px] grid-cols-4 gap-x-2 gap-y-1">
           {RATIO_GROUPS.map((group) => (
             <div key={group.label} className="flex flex-col gap-1">
               <p className="px-0.5 text-xs font-medium uppercase tracking-wide" style={{ color: "var(--color-ink-faint)" }}>
@@ -327,6 +300,7 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
                 borderColor: filters.colors[0] === c ? "var(--color-ink)" : "transparent",
                 boxShadow: filters.colors[0] === c ? `0 0 0 2px var(--color-accent)` : "inset 0 0 0 1px var(--color-border)",
               }}
+              aria-label={`#${c}`} aria-pressed={filters.colors[0] === c}
               title={`#${c}`}
             />
           ))}
@@ -348,7 +322,10 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
               // Hot is toplist + 1w, so picking plain Top while on Hot has to
               // move the range off 1w — otherwise nothing changes and Hot
               // stays selected.
-              onClick={() => onChange({ ...filters, sorting: s, ...(s === "toplist" && isHotSort ? { topRange: "1M" as const } : {}) })}
+              onClick={() => {
+                onSortChosen?.();
+                onChange({ ...filters, sorting: s, ...(s === "toplist" && isHotSort ? { topRange: "1M" as const } : {}) });
+              }}
             >
               {t(`sort.${s}` as const)}
             </OptionPill>
@@ -382,6 +359,17 @@ export default function FilterBar({ filters, onChange, nsfwAllowed, sketchyAllow
           ↓
         </motion.span>
       </motion.button>
+      {(filters.atleast || filters.resolutions.length > 0 || filters.ratios.length > 0 || filters.colors.length > 0 ||
+        Object.values(filters.categories).includes(false) || purities.some((p) => !filters.purities[p])) && (
+        <button type="button" className="text-sm text-accent px-2 py-1" onClick={() => {
+          setIsAtLeastMode(true);
+          onChange({
+            ...filters, atleast: null, resolutions: [], colors: [], ratios: [],
+            categories: { general: true, people: true, anime: true },
+            purities: { sfw: true, sketchy: sketchyAllowed, nsfw: nsfwAllowed },
+          });
+        }}>{t("action.reset")}</button>
+      )}
     </div>
   );
 }

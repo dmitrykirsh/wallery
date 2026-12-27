@@ -26,7 +26,10 @@ interface Props {
  * home feed. */
 export default function Recommendations({ apiKey, nsfwAllowed, sketchyAllowed, recommendationSettings, isFavorite, onOpen, onToggleFavorite, onToast }: Props) {
   const { t } = useLang();
-  const [filters, setFilters] = useState<Filters>(defaultFilters());
+  const [filters, setFilters] = useState<Filters>(() => ({
+    ...defaultFilters(),
+    purities: { sfw: true, sketchy: sketchyAllowed, nsfw: nsfwAllowed },
+  }));
   // The feed mixes its own sort per term until the user picks one here.
   const [sortChosen, setSortChosen] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -42,6 +45,7 @@ export default function Recommendations({ apiKey, nsfwAllowed, sketchyAllowed, r
       categories: filters.categories,
       purities: filters.purities,
       atleast: filters.atleast,
+      resolutions: filters.resolutions,
       ratios: filters.ratios,
       colors: filters.colors,
     },
@@ -100,9 +104,9 @@ export default function Recommendations({ apiKey, nsfwAllowed, sketchyAllowed, r
   }
 
   return (
-    <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6">
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <h1 className="font-serif font-semibold text-heading-lg" style={{ color: "var(--color-ink)" }}>
+    <div className="page">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-semibold text-heading-lg" style={{ color: "var(--color-ink)" }}>
           {t("recommendations.title")}
         </h1>
         <button
@@ -120,10 +124,11 @@ export default function Recommendations({ apiKey, nsfwAllowed, sketchyAllowed, r
         </button>
       </div>
 
-      <div className="sticky top-16 z-20 mb-5 py-2">
+      <div className="filter-dock">
         <FilterBar
           filters={filters}
           onChange={changeFilters}
+          onSortChosen={() => setSortChosen(true)}
           nsfwAllowed={nsfwAllowed}
           sketchyAllowed={sketchyAllowed}
           sortLabel={sortChosen ? undefined : t("recommendations.mixedSort")}
@@ -131,11 +136,11 @@ export default function Recommendations({ apiKey, nsfwAllowed, sketchyAllowed, r
       </div>
 
       {loading && wallpapers.length === 0 ? (
-        <div className="py-16 text-center text-sm" style={{ color: "var(--color-ink-faint)" }}>
+        <div className="empty-state" style={{ color: "var(--color-ink-faint)" }}>
           {t("empty.loading")}
         </div>
       ) : terms.length === 0 ? (
-        <div className="py-16 text-center text-sm" style={{ color: "var(--color-ink-faint)" }}>
+        <div className="empty-state" style={{ color: "var(--color-ink-faint)" }}>
           {t("empty.recommendations")}
         </div>
       ) : (

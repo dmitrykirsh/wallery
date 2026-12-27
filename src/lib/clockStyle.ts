@@ -85,7 +85,12 @@ export interface AnalogStyle {
   showSecondHand: boolean;
 }
 
+export type ClockLayout = "classic" | "orbit" | "summit" | "flip" | "stack" | "ribbon" | "petal" | "studio" | "lunar";
+
 export interface ClockStyle {
+  layout: ClockLayout;
+  accent: string;
+  artwork: boolean;
   mode: ClockMode;
   /** Degrees, -45..45. */
   rotation: number;
@@ -98,6 +103,9 @@ export interface ClockStyle {
 
 export const DEFAULT_CLOCK_STYLE: ClockStyle = {
   mode: "digital",
+  layout: "classic",
+  accent: "#70ebc7",
+  artwork: true,
   rotation: 0,
   opacity: 100,
   background: {

@@ -12,25 +12,29 @@ import { useEffect, useRef, useState } from "react";
  * it at 0 for purely client-side batches (e.g. a static tag cloud). */
 export function useInfiniteScroll(total: number, batchSize: number, cooldownMs = 0): number {
   const [visibleCount, setVisibleCount] = useState(batchSize);
-  const lastFireRef = useRef(0);
+  const lastFireRef = useRef(Date.now());
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
     function onScroll() {
-      const nearBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 800;
-      if (!nearBottom) return;
-      if (cooldownMs > 0 && Date.now() - lastFireRef.current < cooldownMs) return;
-      setVisibleCount((c) => {
-        if (c >= total) return c;
-        lastFireRef.current = Date.now();
-        const next = Math.min(c + batchSize, total);
-        if (next < total) setTimeout(onScroll, Math.max(50, cooldownMs));
-        return next;
-      });
+      clearTimeout(timer);
+      if (window.innerHeight + window.scrollY < document.documentElement.scrollHeight - 360) return;
+      if (visibleCount >= total) return;
+      const wait = cooldownMs - (Date.now() - lastFireRef.current);
+      if (wait > 0) {
+        timer = setTimeout(onScroll, wait);
+        return;
+      }
+      lastFireRef.current = Date.now();
+      setVisibleCount(Math.min(visibleCount + batchSize, total));
     }
     window.addEventListener("scroll", onScroll);
-    onScroll();
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [total, batchSize, cooldownMs]);
+    timer = setTimeout(onScroll, 50);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [total, batchSize, cooldownMs, visibleCount]);
 
   return Math.min(visibleCount, total);
 }

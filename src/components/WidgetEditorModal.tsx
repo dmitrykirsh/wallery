@@ -1,32 +1,32 @@
+import { BookmarkPlus, Check, X } from "lucide-react";
+import { ClockPreview } from "./widgets/ClockWidget";
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { useDialog } from "../lib/useDialog";
 import type { WidgetInstance } from "../lib/widgets";
 import { normalizeClockStyle, type AnalogFace, type BackgroundKind, type ClockStyle } from "../lib/clockStyle";
-import { CLOCK_PRESETS } from "../lib/clockPresets";
+import { CLOCK_PRESETS, CLASSIC_CLOCK_PRESETS } from "../lib/clockPresets";
 import { loadCustomClockStyles, saveCustomClockStyles, type CustomClockStyle } from "../lib/customClockStyles";
 import { emitStyleUpdate, resizeWidgetWindow } from "../lib/widgetWindow";
-import { FONT_OPTIONS } from "../lib/googleFonts";
+import { FONT_OPTIONS, fontFamilyFor } from "../lib/googleFonts";
 import { useLang } from "../lib/LangContext";
 
 interface Props {
   widget: WidgetInstance;
   onClose: () => void;
-  onSave: (style: ClockStyle, size: { width: number; height: number }) => void;
+  existing: boolean;
+  onSave: (style: ClockStyle, size: { width: number; height: number }, anchor: number | null) => Promise<void>;
 }
 
 const MAX_TEXTURE_BYTES = 600_000;
-const DEFAULT_DIGITAL_SIZE = { width: 420, height: 160 };
-
-function swatchColor(style: ClockStyle): string {
-  if (style.background.kind === "none") return style.mode === "digital" ? style.digital.color : style.analog.handHour;
-  return style.background.color;
-}
+const sections = ["studio.style", "editor.face", "editor.background", "editor.size"] as const;
+const scenes = ["landscape", "dark", "bright"] as const;
+const accents = ["#9affdd","#ffb5ce","#ff6545","#ffe198","#b6a9ff","#8cd7ff","#d5ff64","#ffffff"];
 
 function ChipRow<T extends string>({ options, value, onChange, labels }: { options: T[]; value: T; onChange: (v: T) => void; labels: Record<T, string> }) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {options.map((opt) => (
-        <button key={opt} type="button" className="chip" data-active={value === opt} onClick={() => onChange(opt)}>
+        <button key={opt} type="button" className="chip" aria-pressed={value === opt} data-active={value === opt} onClick={() => onChange(opt)}>
           {labels[opt]}
         </button>
       ))}
@@ -41,7 +41,7 @@ function SliderField({ label, value, min, max, step = 1, onChange }: { label: st
         <span>{label}</span>
         <span style={{ color: "var(--color-ink-faint)", fontVariantNumeric: "tabular-nums" }}>{value}</span>
       </div>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full" />
+      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full" />
     </div>
   );
 }
@@ -72,15 +72,16 @@ function CheckboxField({ label, checked, onChange, className }: { label: string;
 }
 
 function ColorField({ label, value, onChange, onClear }: { label: string; value: string; onChange: (v: string) => void; onClear?: () => void }) {
+  const { t } = useLang();
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-xs" style={{ color: "var(--color-ink-muted)" }}>
         {label}
       </span>
       <div className="flex items-center gap-1.5">
-        <input type="color" value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#ffffff"} onChange={(e) => onChange(e.target.value)} className="h-7 w-9 rounded border-0 bg-transparent" />
+        <input type="color" aria-label={label} value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#ffffff"} onChange={(e) => onChange(e.target.value)} className="h-7 w-9 rounded border-0 bg-transparent" />
         {onClear && (
-          <button type="button" className="text-xs underline" style={{ color: "var(--color-ink-faint)" }} onClick={onClear}>
+          <button type="button" aria-label={t("edit.reset") + " " + label} className="text-xs underline" style={{ color: "var(--color-ink-faint)" }} onClick={onClear}>
             ✕
           </button>
         )}
@@ -89,7 +90,8 @@ function ColorField({ label, value, onChange, onClear }: { label: string; value:
   );
 }
 
-export default function WidgetEditorModal({ widget, onClose, onSave }: Props) {
+export default function WidgetEditorModal({ widget, existing, onClose, onSave }: Props) {
+  const dialog = useDialog(handleClose);
   const { t } = useLang();
   const [style, setStyle] = useState<ClockStyle>(widget.style);
   const [size, setSize] = useState({ width: widget.width, height: widget.height });
@@ -97,24 +99,23 @@ export default function WidgetEditorModal({ widget, onClose, onSave }: Props) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
 
-  function updateSizeImpl(next: { width: number; height: number }) {
-    setSize(next);
-    resizeWidgetWindow(widget.id, next.width, next.height);
-  }
+  const [section, setSection] = useState<(typeof sections)[number]>("studio.style");
+  const [scene, setScene] = useState<(typeof scenes)[number]>("landscape");
+  const [anchor, setAnchor] = useState<number | null>(existing ? null : 2);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
 
+  function updateSize(next: { width:number; height:number }) {
+    setSize(next);
+    if (existing) void resizeWidgetWindow(widget.id, next.width, next.height);
+  }
   function update(next: ClockStyle) {
     setStyle(next);
-    emitStyleUpdate(widget.id, next);
-    // Time + date + weather (+ forecast) stacks taller than a bare clock —
-    // grow the window (once) so a preset or a freshly-checked toggle
-    // doesn't just get its extra lines clipped at the old height.
-    if (next.mode === "digital" && next.digital.showWeather && size.height < 220) {
-      updateSizeImpl({ ...size, height: 260 });
-    }
+    if (existing) void emitStyleUpdate(widget.id, next);
   }
-
-  function updateSize(next: { width: number; height: number }) {
-    updateSizeImpl(next);
+  function choose(p: {style: ClockStyle; width?: number; height?: number}) {
+    update(p.style);
+    if (p.width && p.height) updateSize({width: p.width, height: p.height});
   }
 
   function patch(p: Partial<ClockStyle>) {
@@ -145,9 +146,9 @@ export default function WidgetEditorModal({ widget, onClose, onSave }: Props) {
   function saveAsStyle() {
     const trimmed = name.trim();
     if (!trimmed) return;
-    const next = [...customStyles, { id: crypto.randomUUID(), name: trimmed, style }];
+    const next = [...customStyles, { id: crypto.randomUUID(), name: trimmed, style, ...size }];
+    try { saveCustomClockStyles(next); } catch { setError(true); return; }
     setCustomStyles(next);
-    saveCustomClockStyles(next);
     setNaming(false);
   }
 
@@ -158,124 +159,93 @@ export default function WidgetEditorModal({ widget, onClose, onSave }: Props) {
   }
 
   function handleClose() {
-    // Editing only ever pushed live *previews* — the widget's persisted
-    // style/size shouldn't change unless the user actually hits Save.
-    emitStyleUpdate(widget.id, widget.style);
-    resizeWidgetWindow(widget.id, widget.width, widget.height);
+    if (busy) return;
+    if (naming) {setNaming(false); return;}
+    if (existing) {
+      void emitStyleUpdate(widget.id, widget.style);
+      void resizeWidgetWindow(widget.id, widget.width, widget.height);
+    }
     onClose();
   }
-
-  function handleSave() {
-    onSave(style, size);
+  async function handleSave() {
+    setBusy(true);
+    try { await onSave(style, size, anchor); }
+    catch { setError(true); setBusy(false); }
   }
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-      onClick={(e) => {
-        // This sits inside WidgetsModal's own backdrop-closing div (not a
-        // portal) — without this, a click out here would bubble up and
-        // close that modal too, not just this one.
-        e.stopPropagation();
-        handleClose();
-      }}
-    >
-      <motion.div
-        onClick={(e) => e.stopPropagation()}
-        initial={{ opacity: 0, scale: 0.96 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.18 }}
-        className="glass-strong max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-3xl p-6"
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-serif font-semibold text-heading" style={{ color: "var(--color-ink)" }}>
-            {t("editor.title")}
-          </h2>
-          <button type="button" onClick={handleClose} aria-label={t("lightbox.close")} className="text-sm" style={{ color: "var(--color-ink-muted)" }}>
-            ✕
-          </button>
+  const supportsArt = !["classic","flip","stack"].includes(style.layout);
+  function palette(accent: string) {
+    const patchClock = style.layout === "flip"
+      ? { digital: {...style.digital, color: accent} }
+      : style.layout === "classic"
+      ? { digital: {...style.digital, dateColor: accent}, background: {...style.background, dividerColor: accent} }
+      : style.mode === "analog" ? { analog: {...style.analog, handSecond: accent} } : {};
+    patch({accent, ...patchClock});
+  }
+  return <div className="studio-shade clock-backdrop" onClick={e => {e.stopPropagation(); handleClose();}}>
+    <div ref={dialog} role="dialog" aria-modal="true" tabIndex={-1} aria-label={t("editor.title")}
+      className="clock-studio glass-strong" onClick={e => e.stopPropagation()}>
+      <div className="clock-stage" data-scene={scene}>
+        {scene === "landscape" && <svg className="landscape-art" viewBox="0 0 640 680" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <circle cx="494" cy="122" r="44" fill="#fff5ce" opacity=".8"/>
+          <path fill="#638097" d="M0 312 77 236 153 261 245 190 420 340 541 236 618 225 640 190V680H0Z"/>
+          <path fill="#475f78" d="M0 230 111 269 290 394 373 345 423 391 560 259 650 231V680H0Z"/>
+          <path fill="#293e58" d="M0 322 83 283 290 431 430 470 580 330 640 345V680H0Z"/>
+          <path fill="#142837" d="M0 395 88 372 248 480 365 502 525 428 640 365V680H0Z"/>
+          <path fill="#0d1924" d="M0 436 78 432 360 584 640 446V680H0Z"/>
+          {Array.from({length:110},(_,i) => {
+            const x = i * 6;
+            return <path key={i} fill="#0d1924" transform={`translate(${x} ${607-Math.abs(x-340)*.46}) scale(${.55+(i*19%14)/11})`}
+              d="M0-70 -7-45 -3-48 -12-28 -7-31 -16-12 -2-15 -2 0H2V-15L16-12 7-31 12-28 3-48 7-45Z"/>;
+          })}
+        </svg>}
+        <div className="clock-on-wall"><ClockPreview style={style} {...size}/></div>
+        <div className="scene-switch">
+          {scenes.map(key => <button key={key} className="scene-dot" aria-label={t(`studio.${key}`)} title={t(`studio.${key}`)}
+            data-scene={key} aria-pressed={scene === key} onClick={() => setScene(key)} />)}
+          <span>{size.width} × {size.height}</span>
         </div>
-
-        <div className="flex flex-col gap-4">
-          <div>
-            <p className="mb-1.5 text-xs" style={{ color: "var(--color-ink-faint)" }}>
-              {t("editor.presets")}
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {CLOCK_PRESETS.map((p) => (
-                <button key={p.id} type="button" className="chip" data-active={JSON.stringify(style) === JSON.stringify(p.style)} onClick={() => update(p.style)}>
-                  <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: swatchColor(p.style) }} />
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {customStyles.length > 0 && (
-            <div>
-              <p className="mb-1.5 text-xs" style={{ color: "var(--color-ink-faint)" }}>
-                {t("editor.myStyles")}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {customStyles.map((s) => (
-                  // A div, not a button: it contains its own delete button.
-                  <motion.div
-                    key={s.id}
-                    whileTap={{ scale: 0.95 }}
-                    role="button"
-                    tabIndex={0}
-                    className="chip"
-                    data-active={JSON.stringify(style) === JSON.stringify(s.style)}
-                    onClick={() => update(s.style)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        update(s.style);
-                      }
-                    }}
-                  >
-                    <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: swatchColor(s.style) }} />
-                    {s.name}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeCustomStyle(s.id);
-                      }}
-                      aria-label={t("editor.deleteStyle")}
-                      className="ml-1.5"
-                    >
-                      ✕
-                    </button>
-                  </motion.div>
-                ))}
+      </div>
+      <div className="studio-side clock-controls">
+        <header className="studio-head">
+          <h2>{t("editor.title")}</h2>
+          <button type="button" className="studio-icon" aria-label={t("lightbox.close")} onClick={handleClose}><X size={19}/></button>
+        </header>
+        <nav className="studio-tabs">{sections.map(key => <button key={key} aria-pressed={section === key} onClick={() => setSection(key)}>{t(key)}</button>)}</nav>
+        <div className="studio-scroll" key={section}>
+          {section === "studio.style" && <>
+            <section>
+              <div className="clock-choices">
+                {CLOCK_PRESETS.map(p => <button key={p.id} aria-pressed={p.style.layout === style.layout && p.style.mode === style.mode} onClick={() => choose(p)}>
+                  <ClockPreview {...p} sample/><span>{p.name}</span>
+                </button>)}
               </div>
-            </div>
-          )}
-
-          <div className="border-t pt-4" style={{ borderColor: "var(--color-border)" }}>
-            <p className="mb-1.5 text-xs font-medium" style={{ color: "var(--color-ink-muted)" }}>
-              {t("editor.mode")}
-            </p>
-            <ChipRow
-              options={["digital", "analog"]}
-              value={style.mode}
-              onChange={(mode) => {
-                patch({ mode });
-                // An analog face wants a round-ish window — a digital
-                // clock's wide rectangle would squash the circle into an
-                // oval, so switching modes snaps to a sensible aspect
-                // instead of leaving the user to fix it by hand.
-                if (mode === "analog" && Math.abs(size.width - size.height) > 20) {
-                  updateSize({ width: Math.max(size.width, size.height), height: Math.max(size.width, size.height) });
-                } else if (mode === "digital" && size.width === size.height) {
-                  updateSize(DEFAULT_DIGITAL_SIZE);
-                }
-              }}
-              labels={{ digital: t("editor.modeDigital"), analog: t("editor.modeAnalog") }}
-            />
-          </div>
-
+            </section>
+            <section>
+              <ColorField label={t("studio.accent")} value={style.accent} onChange={palette}/>
+              <div className="palette">{accents.map(c => <button key={c} aria-label={c} aria-pressed={style.accent === c} style={{background:c}} onClick={() => palette(c)}/>)}</div>
+            </section>
+            {customStyles.length > 0 && <section>
+              <h3>{t("editor.myStyles")}</h3>
+              {customStyles.map(p => <div className="studio-inline" key={p.id}>
+                <button className="studio-btn" onClick={() => choose(p)}>{p.name}</button>
+                <button className="studio-icon" onClick={() => removeCustomStyle(p.id)} aria-label={t("editor.deleteStyle")}><X size={15}/></button>
+              </div>)}
+            </section>}
+            <details><summary>{t("studio.classic")}</summary><div className="flex flex-wrap gap-2">
+              {CLASSIC_CLOCK_PRESETS.map(p => <button key={p.id} className="chip" onClick={() => choose(p)}>{p.name}</button>)}
+            </div></details>
+          </>}
+          {section === "editor.size" && <>
+            <section>
+              <h3>{t("studio.anchor")}</h3>
+              <div className="anchor-map">{Array.from({length:9},(_,i) => {
+                const row = (["top","middle","bottom"] as const)[Math.floor(i/3)];
+                const col = (["left","center","right"] as const)[i%3];
+                const label = t(`studio.${row}`) + " " + t(`studio.${col}`);
+                return <button key={i} aria-label={label} title={label} aria-pressed={i===anchor} onClick={() => setAnchor(i)}><i/></button>;
+              })}</div>
+            </section>
           <div className="border-t pt-4" style={{ borderColor: "var(--color-border)" }}>
             <p className="mb-1.5 text-xs font-medium" style={{ color: "var(--color-ink-muted)" }}>
               {t("editor.size")}
@@ -284,11 +254,23 @@ export default function WidgetEditorModal({ widget, onClose, onSave }: Props) {
               <SliderField label={t("editor.width")} value={size.width} min={80} max={1400} step={10} onChange={(width) => updateSize({ ...size, width })} />
               <SliderField label={t("editor.height")} value={size.height} min={60} max={800} step={10} onChange={(height) => updateSize({ ...size, height })} />
             </div>
-            <button type="button" className="mt-2 inline-block text-xs underline" style={{ color: "var(--color-ink-faint)" }} onClick={() => updateSize({ width: Math.max(size.width, size.height), height: Math.max(size.width, size.height) })}>
+            <button type="button" className="mt-2 inline-block text-xs underline" style={{ color: "var(--color-ink-faint)" }} onClick={() => updateSize({ width: Math.min(800, Math.max(size.width, size.height)), height: Math.min(800, Math.max(size.width, size.height)) })}>
               {t("editor.square")}
             </button>
           </div>
 
+          <div className="border-t pt-4" style={{ borderColor: "var(--color-border)" }}>
+            <p className="mb-1.5 text-xs font-medium" style={{ color: "var(--color-ink-muted)" }}>
+              {t("editor.transform")}
+            </p>
+            <div className="flex flex-col gap-2.5">
+              <SliderField label={t("editor.rotation")} value={style.rotation} min={-45} max={45} onChange={(rotation) => patch({ rotation })} />
+              <SliderField label={t("editor.opacity")} value={style.opacity} min={10} max={100} onChange={(opacity) => patch({ opacity })} />
+            </div>
+          </div>
+          </>}
+          {section === "editor.background" && <>
+            {supportsArt && <CheckboxField label={t("studio.pattern")} checked={style.artwork} onChange={artwork => patch({artwork})}/>}
           <div className="border-t pt-4" style={{ borderColor: "var(--color-border)" }}>
             <p className="mb-1.5 text-xs font-medium" style={{ color: "var(--color-ink-muted)" }}>
               {t("editor.background")}
@@ -334,30 +316,27 @@ export default function WidgetEditorModal({ widget, onClose, onSave }: Props) {
               <CheckboxField label={t("editor.outline")} checked={style.background.outline} onChange={(outline) => patchBackground({ outline })} />
               {style.background.outline && <ColorField label={t("editor.outlineColor")} value={style.background.outlineColor} onChange={(outlineColor) => patchBackground({ outlineColor })} />}
 
+            {style.mode === "digital" && <>
               <CheckboxField label={t("editor.divider")} checked={style.background.divider} onChange={(divider) => patchBackground({ divider })} />
               {style.background.divider && <ColorField label={t("editor.dividerColor")} value={style.background.dividerColor} onChange={(dividerColor) => patchBackground({ dividerColor })} />}
+            </>}
             </div>
           </div>
-
-          <div className="border-t pt-4" style={{ borderColor: "var(--color-border)" }}>
-            <p className="mb-1.5 text-xs font-medium" style={{ color: "var(--color-ink-muted)" }}>
-              {t("editor.transform")}
-            </p>
-            <div className="flex flex-col gap-2.5">
-              <SliderField label={t("editor.rotation")} value={style.rotation} min={-45} max={45} onChange={(rotation) => patch({ rotation })} />
-              <SliderField label={t("editor.opacity")} value={style.opacity} min={10} max={100} onChange={(opacity) => patch({ opacity })} />
-            </div>
-          </div>
-
+          </>}
+          {section === "editor.face" && <>
+            <section>
+              <ChipRow options={["digital","analog"]} labels={{digital: t("editor.modeDigital"), analog: t("studio.analog")}} value={style.mode}
+                onChange={mode => {if (mode !== style.mode) choose(CLOCK_PRESETS[mode === "analog" ? 1 : 0]);}}/>
+            </section>
           {style.mode === "digital" ? (
             <div className="border-t pt-4" style={{ borderColor: "var(--color-border)" }}>
               <p className="mb-1.5 text-xs font-medium" style={{ color: "var(--color-ink-muted)" }}>
                 {t("editor.font")}
               </p>
-              <div className="mb-3 flex flex-wrap gap-1.5">
+              <div className="type-options">
                 {FONT_OPTIONS.map((f) => (
-                  <button key={f.id} type="button" className="chip" data-active={style.digital.fontId === f.id} onClick={() => patchDigital({ fontId: f.id })}>
-                    {f.label}
+                  <button key={f.id} type="button" aria-pressed={style.digital.fontId === f.id} data-active={style.digital.fontId === f.id} onClick={() => patchDigital({ fontId: f.id })}>
+                  <span style={{fontFamily:fontFamilyFor(f.id)}}>12:34</span><small>{f.label}</small>
                   </button>
                 ))}
               </div>
@@ -456,51 +435,22 @@ export default function WidgetEditorModal({ widget, onClose, onSave }: Props) {
               <CheckboxField className="mt-3" label={t("editor.showSecondHand")} checked={style.analog.showSecondHand} onChange={(showSecondHand) => patchAnalog({ showSecondHand })} />
             </div>
           )}
-
-          <div className="border-t pt-4" style={{ borderColor: "var(--color-border)" }}>
-            {naming ? (
-              <div className="flex items-center gap-2">
-                <input
-                  autoFocus
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") saveAsStyle();
-                    if (e.key === "Escape") setNaming(false);
-                  }}
-                  placeholder={t("editor.styleNamePlaceholder")}
-                  className="flex-1 rounded-lg border px-3 py-2 text-sm outline-none"
-                  style={{ borderColor: "var(--color-border)", background: "var(--color-surface)", color: "var(--color-ink)" }}
-                />
-                <motion.button whileTap={{ scale: 0.96 }} onClick={saveAsStyle} className="rounded-lg px-3 py-2 text-sm font-medium" style={{ background: "var(--color-surface-3)", color: "var(--color-ink)" }}>
-                  {t("action.save")}
-                </motion.button>
-              </div>
-            ) : (
-              <motion.button
-                whileTap={{ scale: 0.97 }}
-                onClick={() => {
-                  setName("");
-                  setNaming(true);
-                }}
-                className="rounded-lg border px-3 py-1.5 text-xs font-medium"
-                style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-              >
-                {t("editor.saveStyle")}
-              </motion.button>
-            )}
-          </div>
-
-          <div className="flex gap-2">
-            <motion.button whileTap={{ scale: 0.96 }} onClick={handleClose} className="flex-1 rounded-lg py-2 text-sm font-medium" style={{ background: "var(--color-surface-3)", color: "var(--color-ink)" }}>
-              {t("action.cancel")}
-            </motion.button>
-            <motion.button whileTap={{ scale: 0.96 }} onClick={handleSave} className="flex-1 rounded-lg py-2 text-sm font-medium" style={{ background: "var(--gradient-accent)", color: "var(--color-accent-ink)" }}>
-              {t("action.save")}
-            </motion.button>
-          </div>
+          </>}
         </div>
-      </motion.div>
+        <footer className="studio-footer">
+          {error && <p className="studio-error" role="alert">{t("studio.error")}</p>}
+          {naming ? <div className="studio-inline">
+            <input autoFocus value={name} onChange={e => setName(e.target.value)} maxLength={60}
+              onKeyDown={e => {if (e.key === "Enter") saveAsStyle();}} placeholder={t("editor.styleNamePlaceholder")} />
+            <button className="studio-icon" onClick={saveAsStyle} aria-label={t("action.save")}><Check size={18}/></button>
+            <button className="studio-icon" onClick={() => setNaming(false)} aria-label={t("action.cancel")}><X size={18}/></button>
+          </div> : <button className="save-look" onClick={() => {setName(""); setNaming(true);}}><BookmarkPlus size={16}/>{t("editor.saveStyle")}</button>}
+          <div className="studio-inline">
+            <button className="studio-btn" disabled={busy} onClick={handleClose}>{t("action.cancel")}</button>
+            <button className="studio-btn primary" disabled={busy} onClick={handleSave}>{t(existing ? "action.save" : "studio.place")}</button>
+          </div>
+        </footer>
+      </div>
     </div>
-  );
+  </div>;
 }

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ClockArt, AnalogFace, petalMask } from "./ClockArt";
 import { backgroundCss, type ClockStyle } from "../../lib/clockStyle";
 import { formatClockDate, currentLocale } from "../../lib/clockDate";
-import { ensureGoogleFont, fontFamilyFor, FONT_OPTIONS } from "../../lib/googleFonts";
+import { fontFamilyFor } from "../../lib/googleFonts";
 import { fetchWeather, loadCachedWeather, weatherIcon, type WeatherData } from "../../lib/weather";
 
 const WEATHER_REFRESH_MS = 20 * 60 * 1000;
@@ -11,68 +12,30 @@ const WEATHER_RETRY_MS = 30 * 1000;
 
 interface Props {
   style: ClockStyle;
+  sample?: boolean;
 }
 
-const ROMAN = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
-const ARABIC = ["12", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"];
-
-function polar(cx: number, cy: number, r: number, angleDeg: number) {
-  const rad = ((angleDeg - 90) * Math.PI) / 180;
-  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-}
-
-function AnalogFace({ style, now }: { style: ClockStyle["analog"]; now: Date }) {
-  const seconds = now.getSeconds();
-  const minutes = now.getMinutes() + seconds / 60;
-  const hours = (now.getHours() % 12) + minutes / 60;
-  const secDeg = seconds * 6;
-  const minDeg = minutes * 6;
-  const hourDeg = hours * 30;
-
-  const labels = style.face === "roman" ? ROMAN : style.face === "numerals" ? ARABIC : null;
-
-  return (
-    <svg viewBox="0 0 200 200" className="h-full w-full">
-      {style.faceColor && <circle cx={100} cy={100} r={94} fill={style.faceColor} />}
-
-      {style.face === "ticks" &&
-        Array.from({ length: 12 }, (_, i) => {
-          const outer = polar(100, 100, 88, i * 30);
-          const inner = polar(100, 100, i % 3 === 0 ? 74 : 80, i * 30);
-          return <line key={i} x1={outer.x} y1={outer.y} x2={inner.x} y2={inner.y} stroke={style.tickColor} strokeWidth={i % 3 === 0 ? 3 : 1.5} strokeLinecap="round" />;
-        })}
-
-      {labels &&
-        labels.map((label, i) => {
-          const pos = polar(100, 100, 72, i * 30);
-          return (
-            <text key={label} x={pos.x} y={pos.y} fill={style.tickColor} fontSize={16} textAnchor="middle" dominantBaseline="middle">
-              {label}
-            </text>
-          );
-        })}
-
-      <line x1={100} y1={100} x2={100} y2={44} stroke={style.handHour} strokeWidth={5} strokeLinecap="round" transform={`rotate(${hourDeg} 100 100)`} />
-      <line x1={100} y1={100} x2={100} y2={28} stroke={style.handMinute} strokeWidth={3.5} strokeLinecap="round" transform={`rotate(${minDeg} 100 100)`} />
-      {style.showSecondHand && (
-        <line x1={100} y1={112} x2={100} y2={22} stroke={style.handSecond} strokeWidth={2} strokeLinecap="round" transform={`rotate(${secDeg} 100 100)`} />
-      )}
-      <circle cx={100} cy={100} r={4} fill={style.handSecond} />
-    </svg>
-  );
-}
-
-function DigitalFace({ style, now }: { style: ClockStyle; now: Date }) {
+function DigitalFace({ style, now, sample }: Props & {now: Date}) {
+  const box = useRef<HTMLDivElement>(null);
+  const measure = useRef<HTMLDivElement>(null);
+  // Long dates, a larger font or a forecast must never clip the time.
+  useLayoutEffect(() => {
+    const parent = box.current!, child = measure.current!;
+    const fit = () => {
+      const ratio = Math.min(1, parent.clientWidth / Math.max(1, child.offsetWidth), parent.clientHeight / Math.max(1, child.offsetHeight));
+      child.style.transform = "scale(" + ratio + ")";
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(parent);
+    observer.observe(child);
+    return () => observer.disconnect();
+  }, []);
   const d = style.digital;
-
-  useEffect(() => {
-    ensureGoogleFont(FONT_OPTIONS.find((f) => f.id === d.fontId)?.googleFont);
-    if (d.showDate) ensureGoogleFont(FONT_OPTIONS.find((f) => f.id === d.dateFontId)?.googleFont);
-  }, [d.fontId, d.dateFontId, d.showDate]);
 
   const [weather, setWeather] = useState<WeatherData | null>(() => (d.showWeather ? loadCachedWeather() : null));
   useEffect(() => {
-    if (!d.showWeather) {
+    if (sample || !d.showWeather) {
       setWeather(null);
       return;
     }
@@ -86,12 +49,12 @@ function DigitalFace({ style, now }: { style: ClockStyle; now: Date }) {
         timer = setTimeout(load, w ? WEATHER_REFRESH_MS : WEATHER_RETRY_MS);
       });
     }
-    load();
+    timer = setTimeout(load, 450);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [d.showWeather, d.weatherLocationMode, d.weatherLocationQuery, d.weatherUnit]);
+  }, [sample, d.showWeather, d.weatherLocationMode, d.weatherLocationQuery, d.weatherUnit]);
 
   let hours = now.getHours();
   const suffix = d.format === "12h" ? (hours >= 12 ? "PM" : "AM") : "";
@@ -102,39 +65,36 @@ function DigitalFace({ style, now }: { style: ClockStyle; now: Date }) {
   const hh = hours.toString().padStart(2, "0");
   const mm = now.getMinutes().toString().padStart(2, "0");
   const ss = now.getSeconds().toString().padStart(2, "0");
-  const timeText = `${hh}:${mm}${d.showSeconds ? `:${ss}` : ""}${suffix ? ` ${suffix}` : ""}`;
-
   const dateText = formatClockDate(now, d.dateFormat);
-
+  const flip = style.layout === "flip", stack = style.layout === "stack";
+  const parts = [hh, mm, ...(d.showSeconds ? [ss] : [])];
   return (
-    <div className="flex flex-col items-center">
-      <span
+    <div ref={box} className="digital-box" data-layout={style.layout}>
+    <div ref={measure} className="digital-content">
+      <div className="time-face"
         style={{
           fontFamily: fontFamilyFor(d.fontId),
           fontWeight: d.fontWeight,
           fontStyle: d.italic ? "italic" : "normal",
           textTransform: d.uppercase ? "uppercase" : "none",
-          color: d.color,
-          letterSpacing: `${d.letterSpacing}px`,
-          fontSize: `${d.fontSize}px`,
-          lineHeight: 1,
-          whiteSpace: "nowrap",
-          textShadow: d.glow ? `0 0 0.3em ${d.color}, 0 0 0.08em ${d.color}` : undefined,
-        }}
-      >
-        {timeText}
-      </span>
-
+          color: d.color, letterSpacing: d.letterSpacing, fontSize: d.fontSize,
+          textShadow: d.glow ? "0 0 .23em " + d.color : undefined,
+        }}>
+        {flip || stack ? parts.map((value,i) =>
+          <span key={i} style={{color: stack && i === 1 ? style.accent : undefined}}>{value}</span>
+        ) : parts.join(":")}
+        {suffix && <small>{suffix}</small>}
+      </div>
       {style.background.divider && <div style={{ width: "70%", height: 1, margin: "0.4em 0", background: style.background.dividerColor }} />}
 
       {d.showDate && (
         <span
-          style={{
+          className="clock-date" style={{
             fontFamily: fontFamilyFor(d.dateFontId),
             color: d.dateColor,
             textTransform: d.dateUppercase ? "uppercase" : "none",
             fontSize: `${d.dateFontSize}px`,
-            letterSpacing: "0.04em",
+            letterSpacing: d.dateUppercase ? "0.14em" : "0.02em",
             whiteSpace: "nowrap",
             marginTop: style.background.divider ? 0 : "0.3em",
           }}
@@ -169,39 +129,87 @@ function DigitalFace({ style, now }: { style: ClockStyle; now: Date }) {
         </div>
       )}
     </div>
+    </div>
   );
 }
 
-/** Renders a clock according to its full ClockStyle — background layer,
- * rotation/opacity transform, and either the digital or analog face. */
-export default function ClockWidget({ style }: Props) {
-  const [now, setNow] = useState(() => new Date());
+// The gallery uses a fixed hand position. Both the editor and desktop
+// use the real local time, including clock changes after system sleep.
+export default function ClockWidget({ style, sample = false }: Props) {
+  const [now, setNow] = useState(() => {
+    const value = new Date();
+    if (sample) value.setHours(10, 8, 36, 0);
+    return value;
+  });
+  const shell = useRef<HTMLDivElement>(null);
+  const plate = useRef<HTMLDivElement>(null);
+  const seconds = style.mode === "analog" || style.digital.showSeconds || style.layout === "orbit";
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    if (sample) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function tick() {
+      const current = new Date();
+      setNow(current);
+      const step = seconds ? 1000 : 60000;
+      timer = setTimeout(tick, step - current.getTime() % step + 10);
+    }
+    tick();
+    return () => clearTimeout(timer);
+  }, [sample, seconds]);
 
-  const bgCss = useMemo(() => backgroundCss(style.background), [style.background]);
+  useLayoutEffect(() => {
+    const frame = shell.current!, face = plate.current!;
+    const size = () => {
+      const w = frame.clientWidth, h = frame.clientHeight;
+      const rad = Math.abs(style.rotation) * Math.PI / 180;
+      const c = Math.cos(rad), s = Math.sin(rad);
+      const scale = Math.min(w / (c*w + s*h || 1), h / (s*w + c*h || 1));
+      face.style.transform = "rotate(" + style.rotation + "deg) scale(" + scale + ")";
+    };
+    size();
+    const observer = new ResizeObserver(size);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [style.rotation]);
 
-  return (
-    <div
-      className="flex h-full w-full items-center justify-center"
-      style={{
-        transform: style.rotation ? `rotate(${style.rotation}deg)` : undefined,
-        opacity: style.opacity / 100,
-      }}
-    >
-      <div
-        className="flex h-full w-full items-center justify-center p-2"
-        style={{
-          ...bgCss,
-          borderRadius: style.background.cornerRadius,
-          border: style.background.outline ? `1px solid ${style.background.outlineColor}` : style.background.borderColor && style.background.kind !== "none" ? `1px solid ${style.background.borderColor}` : undefined,
-        }}
-      >
-        {style.mode === "analog" ? <AnalogFace style={style.analog} now={now} /> : <DigitalFace style={style} now={now} />}
+  const bg = style.background;
+  const border = bg.outline ? bg.outlineColor : bg.kind !== "none" ? bg.borderColor : "";
+  const clipped = style.layout === "petal" && style.artwork;
+  const analog = style.mode === "analog";
+
+  return <div ref={shell} className="clock-shell" style={{ opacity: style.opacity / 100 }}>
+    <div ref={plate} className="clock-plate">
+      <div className="clock-skin" style={{
+        borderRadius: bg.cornerRadius, clipPath: clipped ? petalMask : undefined,
+        border: border ? "1px solid " + border : undefined,
+      }}>
+        <div className="clock-fill" style={backgroundCss(bg)} />
+        <ClockArt style={style} now={now}/>
       </div>
+      {analog ? <AnalogFace style={style} now={now} /> : <DigitalFace style={style} now={now} sample={sample}/>}
     </div>
-  );
+  </div>;
+}
+
+/** Scale the actual widget, including font sizes and corner radii, to fit
+ * its editor or gallery slot. Never use a hand-made stand-in screenshot. */
+export function ClockPreview({ style, width, height, sample }: Props & {width:number; height:number}) {
+  const holder = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const area = holder.current!;
+    const fit = () => {
+      const scale = Math.min(area.clientWidth / width, area.clientHeight / height, sample ? 1 : 1.3);
+      area.style.setProperty("--fit", String(scale));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [width, height, sample]);
+  return <div className="clock-preview" ref={holder} aria-hidden="true">
+    <div style={{ width, height, transform: "scale(var(--fit, 0))" }}>
+      <ClockWidget style={style} sample={sample}/>
+    </div>
+  </div>;
 }

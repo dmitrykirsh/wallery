@@ -41,7 +41,7 @@ export default function WallpaperGrid({
   return (
     <div ref={ref} className="flex gap-4">
       {columns.map((column, i) => (
-        <div key={i} className="flex flex-1 flex-col">
+        <div key={i} className="flex min-w-0 flex-1 flex-col gap-4">
           {column.map((w) => (
             <WallpaperCard
               key={w.id}

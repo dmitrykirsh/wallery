@@ -1,0 +1,125 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/playfair-display";
+@import "@fontsource/pacifico";
+@import "@fontsource/bebas-neue";
+@import "@fontsource-variable/space-grotesk";
+@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/fraunces";
+@import "@fontsource-variable/oswald";
+@import "@fontsource-variable/orbitron";
+
+.clock-shell,.clock-plate,.clock-preview {position:relative;width:100%;height:100%;user-select:none;isolation:isolate}
+.clock-preview {display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:none}
+.clock-preview > div {position:absolute;flex-shrink:0}
+.clock-skin,.clock-fill,.clock-art {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.clock-skin {overflow:hidden}
+.digital-box {display:flex;align-items:center;justify-content:center;position:absolute;inset:6% 5%;font-variant-numeric:tabular-nums}
+.digital-content {display:flex;flex-direction:column;align-items:center;justify-content:center;white-space:nowrap;flex-shrink:0;width:max-content;height:max-content;padding:4px;line-height:1.35}
+.time-face {display:flex;align-items:center;justify-content:center;line-height:1;position:relative}
+.time-face small {font-size:.25em;letter-spacing:0;align-self:flex-end;margin-bottom:.42em;margin-left:.28em}
+.clock-date {font-weight:500;line-height:1.4}
+.digital-box[data-layout=summit] {inset:6% 14% 41%}
+.digital-box[data-layout=summit] .clock-date {order:-1}
+.digital-box[data-layout=summit] .time-face {line-height:1.1}
+.digital-box[data-layout=orbit] {inset:27% 19%}
+.digital-box[data-layout=ribbon] {inset:10% 12%}
+.digital-box[data-layout=stack] {inset:7% 9%}
+.digital-box[data-layout=stack] .time-face {flex-direction:column;line-height:.91}
+.digital-box[data-layout=stack] small {align-self:center}
+.digital-box[data-layout=flip] .time-face {gap:.085em}
+.digital-box[data-layout=flip] .time-face > span {position:relative;display:grid;place-items:center;min-width:1.43em;padding:.1em .12em .17em;
+  background:linear-gradient(to bottom,#343741,#292c35 49.5%,#1d2027 50%,#22252d 90%,#343842);
+  border-radius:.14em;box-shadow:inset 0 1px 1px #ffffff42,0 .03em .05em #0003}
+.digital-box[data-layout=flip] .time-face > span::after {content:"";position:absolute;inset:50% 0 auto;height:.026em;background:#0a0c11;box-shadow:0 1px 0 #ffffff30}
+.digital-box[data-layout=flip] .clock-date {margin-top:1em!important;text-shadow:0 1px 4px #000a}
+
+.studio-shade {position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:#030609b8;backdrop-filter:blur(9px);padding:16px}
+.gallery-modal,.clock-studio {max-height:92dvh;border-radius:22px;border:1px solid var(--color-border);overflow:hidden;box-shadow:0 18px 90px #0006;--inset:24px}
+.gallery-modal {width:min(920px,95vw);display:flex;flex-direction:column}
+.gallery-modal .studio-head {border-bottom:1px solid var(--color-border);padding-block:16px}
+.gallery-modal .studio-head h2 {display:flex;gap:12px;align-items:center;font-size:21px}
+.gallery-modal .studio-head h2 svg {color:var(--color-accent)}
+.gallery-modal .studio-head .studio-btn {font-weight:400;font-size:13px}
+.gallery-scroll {padding:18px var(--inset) 24px;overscroll-behavior:contain;overflow-y:auto}
+.gallery-title {display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;gap:10px;flex-wrap:wrap}
+.gallery-scroll h3 {font-size:16px;font-weight:600;letter-spacing:-.02em}
+.gallery-scroll p {margin-top:4px;font-size:13px;color:var(--color-ink-faint)}
+.installed {margin-bottom:20px}
+.installed-clock {display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--color-border);padding-block:12px;font-size:13px;flex-wrap:wrap}
+.installed-name {margin-right:auto;display:grid;gap:3px;font-size:14px}
+.installed-name small {font-size:12px;color:var(--color-ink-faint)}
+.installed-clock .studio-btn,.gallery-modal .studio-btn {white-space:nowrap}
+.installed-thumb {width:112px;height:68px;border-radius:10px;background:#282c37;padding:6px}
+.installed-clock .danger:hover {color:#ff909c}
+.clock-list,.clock-choices,.type-options {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.clock-option {text-align:left;background:#1a1e26;border-radius:16px;overflow:hidden;border:1px solid var(--color-border);transition:border-color .15s,background .15s}
+.clock-option:enabled:hover,.clock-choices button:hover,.type-options button:hover {border-color:var(--color-accent)}
+.gallery-watch {height:clamp(124px,17.1dvh,186px);padding:14px 22px 10px;position:relative;background:radial-gradient(ellipse at 63% 14%,#393949,#232636 72%)}
+.gallery-watch .clock-preview {transition:transform .25s}
+.clock-option:enabled:hover .clock-preview {transform:scale(1.035)}
+.clock-option:is([data-face=studio],[data-face=classic]) .gallery-watch {background:linear-gradient(145deg,#49403f,#292831)}
+.clock-option:is([data-face=stack],[data-face=orbit]) .gallery-watch {background:linear-gradient(145deg,#344949,#1c2a30)}
+.clock-option:is([data-face=petal],[data-face=summit]) .gallery-watch {background:linear-gradient(145deg,#513c50,#2f2536)}
+.clock-option:is([data-face=ribbon],[data-face=lunar]) .gallery-watch {background:linear-gradient(145deg,#39355d,#27243d)}
+.clock-option[data-face=flip] .gallery-watch {background:linear-gradient(145deg,#505768,#343b4f)}
+.watch-label {display:flex;align-items:center;gap:8px;justify-content:space-between;padding:11px 15px}
+.watch-label strong {font-weight:500;font-size:15px}
+.watch-label span {font-size:12px;color:var(--color-ink-faint)}
+.clock-backdrop {background:#08090de0}
+.clock-studio {width:min(1060px,96vw);height:min(790px,92dvh);display:grid;grid-template-columns:minmax(0,1fr) clamp(390px,39vw,440px)}
+.clock-stage {position:relative;min-width:0;isolation:isolate;overflow:hidden}
+[data-scene=landscape] {background:linear-gradient(168deg,#607997 0%,#edbbad 46%,#ffcba6 65%)}
+[data-scene=dark] {background:radial-gradient(circle at 30% 5%,#323947,#101218 80%)}
+[data-scene=bright] {background:linear-gradient(145deg,#ded8cf,#faf2e2)}
+.landscape-art {position:absolute;width:100%;height:100%;inset:0}
+.clock-on-wall {position:absolute;inset:8% 7% 13%;filter:drop-shadow(0 6px 12px #08080d33)}
+.scene-switch {position:absolute;left:50%;transform:translateX(-50%);bottom:20px;display:flex;align-items:center;gap:11px;padding:10px 15px;background:#0f1319cf;border-radius:24px;border:1px solid var(--color-border)}
+.scene-switch span {font-size:12px;white-space:nowrap;border-left:1px solid #fff3;padding-left:12px;color:#eaedf5}
+.scene-dot,.palette button {border-radius:50%;width:23px;height:23px;box-shadow:inset 0 0 0 1px #ffffff38}
+.scene-dot[aria-pressed=true],.palette button[aria-pressed=true] {outline:1.5px solid white;outline-offset:3px}
+.clock-controls {--inset:20px}
+.clock-controls .studio-head {padding-block:15px}
+.clock-controls .studio-tabs button {min-height:36px}
+.clock-controls .studio-scroll {padding-top:18px}
+.clock-controls .studio-scroll > .border-t {margin-top:14px}
+.clock-controls .studio-scroll > .border-t:first-child {margin:0;padding-top:0;border-top:none}
+.clock-controls .studio-scroll > .border-t > p {font-size:14px;color:var(--color-ink)!important}
+.clock-controls .studio-scroll button[role=checkbox] {font-size:13px}
+.clock-choices,.type-options {gap:8px}
+.clock-choices button,.type-options button {background:#21252f;border:1px solid var(--color-border);border-radius:11px;padding:8px;min-width:0;display:grid;gap:3px}
+.clock-choices button[aria-pressed=true],.type-options button[aria-pressed=true] {border-color:var(--color-accent);color:var(--color-accent);background:#193433}
+.clock-choices .clock-preview {height:clamp(55px,9dvh,78px)}
+.clock-choices button > span,.type-options small {font-size:12px}
+.type-options {margin:10px 0 18px}
+.type-options span {font-size:21px;line-height:1.35;color:var(--color-ink)}
+.type-options small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.palette {display:flex;justify-content:space-between;margin-top:12px;padding:3px}
+.anchor-map {display:grid;grid-template-columns:repeat(3,1fr);aspect-ratio:16/9;width:min(78%,226px);margin:14px auto;border:1px solid #ffffff3a;border-radius:12px;overflow:hidden;background:linear-gradient(160deg,#394351,#18202c)}
+.anchor-map button {display:grid;place-items:center;border:1px solid #ffffff10}
+.anchor-map button:hover,.anchor-map button[aria-pressed=true] {background:#70ebc729}
+.anchor-map i {display:block;width:6px;height:6px;border-radius:8px;background:#ffffff57}
+.anchor-map button[aria-pressed=true] i {background:var(--color-accent);width:29px;height:14px;border-radius:4px}
+@media(max-width:820px) {
+  .gallery-modal {--inset:14px}
+  .clock-list {gap:9px}
+  .gallery-watch {padding:14px}
+  .watch-label {padding:8px;flex-wrap:wrap;gap:4px}
+  .watch-label span {font-size:11px}
+}
+@media(max-width:690px) {
+  .studio-shade {padding:8px}
+  .clock-studio {grid-template-columns:minmax(0,1fr);grid-template-rows:34% 66%;height:95dvh}
+  .clock-on-wall {inset:5% 10% 20%}
+  .scene-switch {bottom:4px;padding-block:6px}
+  .scene-dot {width:17px;height:17px}
+  .gallery-modal .studio-head h2 {font-size:16px}
+  .gallery-modal .studio-head {padding-block:10px}
+  .gallery-modal .studio-head .studio-btn {font-size:12px;padding:6px}
+  .clock-controls .studio-head {padding-block:6px}
+  .clock-controls {--inset:10px}
+  .clock-list {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .installed-clock .studio-inline {flex-wrap:wrap}
+  .clock-choices .clock-preview {height:62px}
+  .gallery-watch {height:110px;padding:9px}
+  .watch-label {display:grid;gap:1px}
+}

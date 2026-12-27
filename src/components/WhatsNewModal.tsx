@@ -1,3 +1,4 @@
+import { useDialog } from "../lib/useDialog";
 import { motion } from "framer-motion";
 import { getChangelog } from "../lib/changelog";
 import { useLang } from "../lib/LangContext";
@@ -8,12 +9,14 @@ interface Props {
 }
 
 export default function WhatsNewModal({ version, onClose }: Props) {
+  const dialog = useDialog(onClose);
   const { t, lang } = useLang();
   const items = getChangelog(version, lang);
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4" onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <motion.div
+        ref={dialog} tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={t("whatsNew.title")}
@@ -24,7 +27,7 @@ export default function WhatsNewModal({ version, onClose }: Props) {
         className="glass-strong flex max-h-[80vh] w-full max-w-lg flex-col rounded-3xl p-6"
       >
         <div className="mb-1 flex items-baseline gap-2">
-          <h2 className="font-serif font-semibold text-heading" style={{ color: "var(--color-ink)" }}>
+          <h2 className="font-semibold text-heading" style={{ color: "var(--color-ink)" }}>
             {t("whatsNew.title")}
           </h2>
           <span className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ background: "var(--gradient-accent)", color: "var(--color-accent-ink)" }}>
@@ -52,7 +55,6 @@ export default function WhatsNewModal({ version, onClose }: Props) {
         <div className="flex justify-end pt-5">
           <button
             type="button"
-            autoFocus
             onClick={onClose}
             className="rounded-lg px-4 py-2 text-sm font-medium"
             style={{ background: "var(--gradient-accent)", color: "var(--color-accent-ink)" }}

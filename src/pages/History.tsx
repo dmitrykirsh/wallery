@@ -1,3 +1,4 @@
+import { History as HistoryIcon } from "lucide-react";
 import WallpaperGrid from "../components/WallpaperGrid";
 import { useLang } from "../lib/LangContext";
 import type { Wallpaper } from "../lib/types";
@@ -15,9 +16,9 @@ interface Props {
 export default function History({ history, isFavorite, onOpen, onToggleFavorite, onClear, onRemove, onToast }: Props) {
   const { t } = useLang();
   return (
-    <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6">
+    <div className="page">
       <div className="mb-5 flex items-center justify-between">
-        <h1 className="font-serif font-semibold text-heading-lg" style={{ color: "var(--color-ink)" }}>
+        <h1 className="font-semibold text-heading-lg" style={{ color: "var(--color-ink)" }}>
           {t("history.title")}
         </h1>
         {history.length > 0 && (
@@ -28,7 +29,8 @@ export default function History({ history, isFavorite, onOpen, onToggleFavorite,
       </div>
 
       {history.length === 0 ? (
-        <div className="py-16 text-center text-sm" style={{ color: "var(--color-ink-faint)" }}>
+        <div className="empty-state" style={{ color: "var(--color-ink-faint)" }}>
+          <HistoryIcon size={38} className="text-accent" />
           {t("empty.history")}
         </div>
       ) : (

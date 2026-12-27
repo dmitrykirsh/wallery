@@ -1,8 +1,40 @@
 import type { Lang } from "./i18n";
 
 /** Release notes shown on the "what's new" screen right after an update.
- * Only ru and en are written out; every other language falls back to en. */
+ * Older releases use English when a translation is missing. */
 const CHANGELOG: Record<string, Partial<Record<Lang, string[]>>> = {
+  "1.4.0": {
+    ru: [
+      "Новый тёмный интерфейс с боковым меню. Оригиналы обоев открываются быстрее.",
+      "12 новых фильтров с регулировкой силы, раздельным тонированием и сравнением до и после.",
+      "Девять дизайнов часов. Выберите шрифт, фон и расположение на рабочем столе.",
+    ],
+    en: [
+      "New dark interface with a sidebar and faster full-resolution previews.",
+      "12 new filters with adjustable intensity, split toning and a before/after slider.",
+      "Nine clock designs with customizable fonts, backgrounds and desktop placement.",
+    ],
+    es: [
+      "Nueva interfaz oscura con barra lateral y vistas previas más rápidas a resolución completa.",
+      "12 nuevos filtros con intensidad ajustable, tono dividido y comparación de antes y después.",
+      "Nueve diseños de reloj con fuentes, fondos y posición en el escritorio personalizables.",
+    ],
+    fr: [
+      "Nouvelle interface sombre avec volet latéral et affichage plus rapide des images en pleine résolution.",
+      "12 nouveaux filtres avec intensité réglable, virage partiel et comparaison avant/après.",
+      "Neuf modèles d’horloge avec choix de la police, du fond et de la position sur le bureau.",
+    ],
+    de: [
+      "Neue dunkle Oberfläche mit Seitenleiste und schnellerer Vorschau in voller Auflösung.",
+      "12 neue Filter mit einstellbarer Stärke, Teiltonung und Vorher-Nachher-Vergleich.",
+      "Neun Uhrendesigns mit wählbarer Schrift, Hintergrund und Position auf dem Desktop.",
+    ],
+    zh: [
+      "全新深色界面和侧边栏，原图预览更快。",
+      "新增 12 款滤镜，支持调整强度、分离色调和滑动对比前后效果。",
+      "九款时钟设计，可自定义字体、背景和桌面位置。",
+    ],
+  },
   "1.3.1": {
     ru: [
       "Избранное и все настройки больше не теряются после выхода из приложения — они дополнительно сохраняются в файл на диске.",

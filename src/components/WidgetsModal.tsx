@@ -1,237 +1,163 @@
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { Check, Download, LayoutGrid, Move, Pencil, Trash2, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { Monitor } from "@tauri-apps/api/window";
+import { useDialog } from "../lib/useDialog";
 import { loadWidgets, saveWidgets, type WidgetInstance } from "../lib/widgets";
-import { DEFAULT_CLOCK_STYLE, type ClockStyle } from "../lib/clockStyle";
-import { getMonitors, spawnWidgetWindow, closeWidgetWindow, setWidgetEditing, readWidgetOffset, sendWidgetToBack } from "../lib/widgetWindow";
+import { CLOCK_PRESETS } from "../lib/clockPresets";
+import type { ClockStyle } from "../lib/clockStyle";
+import { getMonitors, spawnWidgetWindow, closeWidgetWindow, setWidgetEditing, readWidgetOffset, sendWidgetToBack, repositionWidget, emitStyleUpdate } from "../lib/widgetWindow";
 import { exportWidget, importWidgetFile } from "../lib/widgetShare";
 import { useLang } from "../lib/LangContext";
 import WidgetEditorModal from "./WidgetEditorModal";
+import { ClockPreview } from "./widgets/ClockWidget";
 
-interface Props {
-  onClose: () => void;
-}
+type Design = Pick<WidgetInstance,"style"|"width"|"height">;
 
-const DEFAULT_WIDTH = 420;
-const DEFAULT_HEIGHT = 160;
-
-export default function WidgetsModal({ onClose }: Props) {
+export default function WidgetsModal({ onClose }: {onClose: () => void}) {
   const { t } = useLang();
-  const [widgets, setWidgets] = useState<WidgetInstance[]>(() => loadWidgets());
+  const dialog = useDialog(exit);
+  const [widgets, setWidgets] = useState(loadWidgets);
   const [monitors, setMonitors] = useState<Monitor[]>([]);
   const [addMonitor, setAddMonitor] = useState(0);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [customizing, setCustomizing] = useState<WidgetInstance | null>(null);
+  const [moving, setMoving] = useState<WidgetInstance | null>(null);
+  const [draft, setDraft] = useState<WidgetInstance | null>(null);
+  const [remove, setRemove] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const scroll = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    getMonitors().then(setMonitors);
-  }, []);
-
+  useEffect(() => { getMonitors().then(setMonitors); }, []);
+  const editing = widgets.some(w => w.id === draft?.id);
   function persist(next: WidgetInstance[]) {
-    setWidgets(next);
     saveWidgets(next);
+    setWidgets(next);
   }
-
-  function monitorLabel(name: string | null) {
-    const idx = monitors.findIndex((m) => m.name === name);
-    return idx >= 0 ? `${t("monitor.label")} ${idx + 1}` : t("monitor.label");
-  }
-
-  async function createWidget(width: number, height: number, style: ClockStyle) {
-    const monitor = monitors[addMonitor] ?? monitors[0] ?? null;
-    const logicalW = monitor ? monitor.size.width / monitor.scaleFactor : 1920;
-    const widget: WidgetInstance = {
-      id: crypto.randomUUID(),
-      type: "clock",
-      monitorName: monitor?.name ?? null,
-      offsetX: Math.max(24, logicalW - width - 40),
-      offsetY: 40,
-      width,
-      height,
-      style,
-    };
-    await spawnWidgetWindow(widget);
-    persist([...widgets, widget]);
-  }
-
-  async function addClock() {
+  async function run(task: () => Promise<void>) {
+    if (busy) return;
     setBusy(true);
+    setError(false);
+    try { await task(); } catch { setError(true); }
+    finally { setBusy(false); }
+  }
+  async function endMove(widget: WidgetInstance) {
+    await setWidgetEditing(widget.id, false);
+    await sendWidgetToBack(widget.id);
+    setMoving(null);
+    const offset = await readWidgetOffset(widget);
+    if (offset) persist(widgets.map(w => w.id === widget.id ? {...w,...offset} : w));
+  }
+  function exit() {
+    if (remove) return setRemove("");
+    void run(async () => { if (moving) await endMove(moving); onClose(); });
+  }
+  function start(design: Design) {
+    setError(false);
+    setRemove("");
+    setDraft({
+      id: crypto.randomUUID(), type: "clock", monitorName: monitors[addMonitor]?.name ?? null,
+      width: design.width, height: design.height, style: design.style, offsetX: 0, offsetY: 0,
+    });
+  }
+  async function save(style: ClockStyle, size: { width:number; height:number }, anchor: number | null) {
+    if (!draft) return;
+    const screen = monitors.find(m => m.name === draft.monitorName) ?? monitors[0];
+    const w = screen ? screen.size.width / screen.scaleFactor : window.screen.width;
+    const h = screen ? screen.size.height / screen.scaleFactor : window.screen.height;
+    const widget = placed({ ...draft, ...size, style }, w, h, anchor);
+    const next = editing ? widgets.map(item => item.id === widget.id ? widget : item) : [...widgets, widget];
+    // The overlay reads localStorage on its first render.
+    saveWidgets(next);
     try {
-      await createWidget(DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_CLOCK_STYLE);
-    } finally {
-      setBusy(false);
+      if (editing) {
+        await repositionWidget(widget);
+        await emitStyleUpdate(widget.id, style);
+      } else {
+        await spawnWidgetWindow(widget);
+      }
+    } catch (e) {
+      saveWidgets(widgets);
+      if (!editing) await closeWidgetWindow(widget.id).catch(() => {});
+      throw e;
     }
+    setWidgets(next);
+    setDraft(null);
+    scroll.current?.scrollTo(0,0);
   }
-
-  async function importClock() {
-    setBusy(true);
-    try {
-      const imported = await importWidgetFile();
-      if (imported) await createWidget(imported.width, imported.height, imported.style);
-    } finally {
-      setBusy(false);
-    }
+  function removeClock(w: WidgetInstance) {
+    void run(async () => {
+      await closeWidgetWindow(w.id);
+      persist(widgets.filter(item => item.id !== w.id));
+      setRemove("");
+    });
   }
-
-  async function removeWidget(id: string) {
-    setBusy(true);
-    try {
-      if (editingId === id) setEditingId(null);
-      await closeWidgetWindow(id);
-      persist(widgets.filter((w) => w.id !== id));
-    } finally {
-      setBusy(false);
-    }
+  function move(w: WidgetInstance) {
+    void run(async () => {
+      if (moving) return endMove(moving);
+      await setWidgetEditing(w.id, true);
+      setMoving(w);
+    });
   }
-
-  async function toggleEditing(widget: WidgetInstance) {
-    if (editingId === widget.id) {
-      const offset = await readWidgetOffset(widget);
-      await setWidgetEditing(widget.id, false);
-      await sendWidgetToBack(widget.id);
-      setEditingId(null);
-      if (offset) persist(widgets.map((w) => (w.id === widget.id ? { ...w, ...offset } : w)));
-      return;
-    }
-    if (editingId) await setWidgetEditing(editingId, false);
-    await setWidgetEditing(widget.id, true);
-    setEditingId(widget.id);
+  function designName(w: WidgetInstance) {
+    return CLOCK_PRESETS.find(p => p.style.layout === w.style.layout && p.style.mode === w.style.mode)?.name ?? t("widgets.clockLabel");
   }
-
-  function saveStyle(newStyle: ClockStyle, size: { width: number; height: number }) {
-    if (!customizing) return;
-    persist(widgets.map((w) => (w.id === customizing.id ? { ...w, style: newStyle, ...size } : w)));
-    setCustomizing(null);
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <motion.div
-        onClick={(e) => e.stopPropagation()}
-        initial={{ opacity: 0, scale: 0.96 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.18 }}
-        className="glass-strong max-h-[85vh] w-full max-w-md overflow-y-auto rounded-3xl p-6"
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-serif font-semibold text-heading" style={{ color: "var(--color-ink)" }}>
-            {t("widgets.title")}
-          </h2>
-          <button type="button" onClick={onClose} aria-label={t("lightbox.close")} className="text-sm" style={{ color: "var(--color-ink-muted)" }}>
-            ✕
-          </button>
+  return <div className="studio-shade" onClick={exit}>
+    <div className="gallery-modal glass-strong" role="dialog" aria-modal="true" aria-label={t("widgets.title")} ref={dialog} tabIndex={-1} onClick={e => e.stopPropagation()}>
+      <header className="studio-head">
+        <h2 className="dialog-heading"><LayoutGrid size={21}/>{t("studio.clock")}</h2>
+        <div className="studio-inline">
+          <button className="studio-btn" disabled={busy || !!moving} onClick={() => run(async () => {
+            const design = await importWidgetFile();
+            if (design) start(design);
+          })}><Upload size={15}/>{t("widgets.import")}</button>
+          <button className="studio-icon" aria-label={t("lightbox.close")} onClick={exit}><X size={20}/></button>
         </div>
-
-        <p className="mb-4 text-xs" style={{ color: "var(--color-ink-faint)" }}>
-          {t("widgets.dragHint")}
-        </p>
-
-        {widgets.length === 0 && (
-          <p className="mb-4 text-sm" style={{ color: "var(--color-ink-faint)" }}>
-            {t("widgets.empty")}
-          </p>
-        )}
-
-        <div className="mb-4 flex flex-col gap-2">
-          {widgets.map((widget) => (
-            <div
-              key={widget.id}
-              className="flex flex-col gap-2 rounded-xl border px-3 py-2.5"
-              style={{ borderColor: "var(--color-border)" }}
-            >
-              <div>
-                <div className="text-sm font-medium" style={{ color: "var(--color-ink)" }}>
-                  {t("widgets.clockLabel")}
-                </div>
-                <div className="text-xs" style={{ color: "var(--color-ink-faint)" }}>
-                  {monitorLabel(widget.monitorName)}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <motion.button
-                  whileTap={{ scale: 0.96 }}
-                  disabled={busy}
-                  onClick={() => toggleEditing(widget)}
-                  className="rounded-lg px-3 py-1.5 text-xs font-medium"
-                  style={
-                    editingId === widget.id
-                      ? { background: "var(--gradient-accent)", color: "var(--color-accent-ink)" }
-                      : { background: "var(--color-surface-3)", color: "var(--color-ink)" }
-                  }
-                >
-                  {editingId === widget.id ? t("widgets.donePosition") : t("widgets.editPosition")}
-                </motion.button>
-                <motion.button
-                  whileTap={{ scale: 0.96 }}
-                  disabled={busy}
-                  onClick={() => setCustomizing(widget)}
-                  className="rounded-lg border px-3 py-1.5 text-xs"
-                  style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-                >
-                  {t("widgets.customize")}
-                </motion.button>
-                <motion.button
-                  whileTap={{ scale: 0.96 }}
-                  disabled={busy}
-                  onClick={() => exportWidget(widget)}
-                  className="rounded-lg border px-3 py-1.5 text-xs"
-                  style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-                >
-                  {t("widgets.export")}
-                </motion.button>
-                <motion.button
-                  whileTap={{ scale: 0.96 }}
-                  disabled={busy}
-                  onClick={() => removeWidget(widget.id)}
-                  className="rounded-lg border px-3 py-1.5 text-xs"
-                  style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-                >
-                  {t("action.delete")}
-                </motion.button>
-              </div>
+      </header>
+      {error && <p className="studio-error" role="alert">{t("studio.error")}</p>}
+      <div className="gallery-scroll" ref={scroll}>
+        {widgets.length > 0 && <section className="installed">
+          <h3>{t("studio.desktop")}</h3>
+          {widgets.map(w => <div key={w.id} className="installed-clock">
+            <div className="installed-thumb"><ClockPreview {...w} sample/></div>
+            <div className="installed-name">{designName(w)}
+              <small>{t("monitor.label")} {Math.max(1, monitors.findIndex(m => m.name === w.monitorName)+1)} · {w.width} × {w.height}</small>
             </div>
-          ))}
-        </div>
-
-        {monitors.length > 1 && (
-          <div className="mb-3 flex flex-wrap items-center gap-1.5">
-            {monitors.map((m, i) => (
-              <button
-                key={m.name ?? i}
-                type="button"
-                className="chip"
-                data-active={addMonitor === i}
-                onClick={() => setAddMonitor(i)}
-              >
-                {t("monitor.label")} {i + 1}
+            {remove === w.id ? <div className="studio-inline"><span>{t("studio.remove")}</span>
+              <button className="studio-btn" onClick={() => setRemove("")}>{t("action.cancel")}</button>
+              <button className="studio-btn danger" disabled={busy} onClick={() => removeClock(w)}>{t("action.delete")}</button>
+            </div> : <div className="studio-inline">
+              <button className="studio-btn" disabled={busy || !!moving} onClick={() => {setRemove(""); setDraft(w);}}><Pencil size={14}/>{t("widgets.customize")}</button>
+              <button className="studio-btn" disabled={busy || !!moving && moving.id !== w.id} aria-pressed={moving?.id === w.id} onClick={() => move(w)}>
+                {moving?.id === w.id ? <Check size={16}/> : <Move size={16}/>}{t(moving?.id === w.id ? "widgets.donePosition" : "widgets.editPosition")}
               </button>
-            ))}
-          </div>
-        )}
-        <div className="flex items-center gap-2 border-t pt-4" style={{ borderColor: "var(--color-border)" }}>
-          <motion.button
-            whileTap={{ scale: 0.97 }}
-            disabled={busy}
-            onClick={addClock}
-            className="flex-1 rounded-lg py-2 text-sm font-medium"
-            style={{ background: "var(--gradient-accent)", color: "var(--color-accent-ink)" }}
-          >
-            {t("widgets.addClock")}
-          </motion.button>
-          <motion.button
-            whileTap={{ scale: 0.97 }}
-            disabled={busy}
-            onClick={importClock}
-            className="rounded-lg border px-3 py-2 text-sm"
-            style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
-          >
-            {t("widgets.import")}
-          </motion.button>
+              <button className="studio-icon" disabled={busy} title={t("widgets.export")} aria-label={t("widgets.export")} onClick={() => run(async () => {await exportWidget(w);})}><Download size={16}/></button>
+              <button className="studio-icon danger" disabled={!!moving || busy} title={t("action.delete")} aria-label={t("action.delete")} onClick={() => setRemove(w.id)}><Trash2 size={16}/></button>
+            </div>}
+          </div>)}
+          {moving && <p role="status">{t("widgets.dragHint")} {t("studio.clockHint")}</p>}
+        </section>}
+        <div className="gallery-title">
+          <div><h3>{t("studio.gallery")}</h3><p>{t("studio.placement")}</p></div>
+          {monitors.length > 1 && <div className="studio-tabs">{monitors.map((m,i) =>
+            <button key={m.name ?? i} aria-pressed={i===addMonitor} onClick={() => setAddMonitor(i)}>{t("monitor.label")} {i+1}</button>)}</div>}
         </div>
-      </motion.div>
-
-      {customizing && <WidgetEditorModal widget={customizing} onClose={() => setCustomizing(null)} onSave={saveStyle} />}
+        <div className="clock-list">{CLOCK_PRESETS.map(p =>
+          <button key={p.id} className="clock-option" data-face={p.id} disabled={busy || !!moving} onClick={() => start(p)}>
+            <div className="gallery-watch"><ClockPreview {...p} sample/></div>
+            <div className="watch-label"><strong>{p.name}</strong><span>{t(p.style.mode === "digital" ? "editor.modeDigital" : "studio.analog")}</span></div>
+          </button>)}</div>
+      </div>
     </div>
-  );
+    {draft && <WidgetEditorModal widget={draft} existing={editing} onClose={() => setDraft(null)} onSave={save} />}
+  </div>;
+}
+
+function placed(widget: WidgetInstance, width: number, height: number, anchor: number | null): WidgetInstance {
+  const x = Math.max(0, width - widget.width);
+  const y = Math.max(0, height - widget.height);
+  const align = (room: number, index: number, end = 32) =>
+    Math.round(index === 0 ? Math.min(32, room/2) : index === 1 ? room/2 : Math.max(room/2, room - end));
+  return { ...widget,
+    offsetX: anchor == null ? Math.max(0, Math.min(widget.offsetX, x)) : align(x, anchor%3),
+    offsetY: anchor == null ? Math.max(0, Math.min(widget.offsetY, y)) : align(y, Math.floor(anchor/3), 76),
+  };
 }

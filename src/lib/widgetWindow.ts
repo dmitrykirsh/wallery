@@ -37,7 +37,7 @@ async function resolveMonitor(monitorName: string | null): Promise<Monitor | nul
  * currently sits on, so mixing logical numbers from one monitor with another
  * monitor's DPI is what used to make widgets jump screens and come out at
  * the wrong size. */
-async function placeWidget(win: WebviewWindow, widget: WidgetInstance, monitor: Monitor | null) {
+export async function placeWidget(win: WebviewWindow, widget: WidgetInstance, monitor: Monitor | null) {
   const scale = monitor?.scaleFactor ?? 1;
   const origin = monitor ? monitor.position : { x: 0, y: 0 };
   await win.setPosition(new PhysicalPosition(Math.round(origin.x + widget.offsetX * scale), Math.round(origin.y + widget.offsetY * scale)));
@@ -85,7 +85,7 @@ async function doSpawnWidgetWindow(widget: WidgetInstance): Promise<void> {
     win.once("tauri://created", () => resolve());
     win.once("tauri://error", (e) => reject(e));
   });
-  await placeWidget(win, widget, monitor).catch(() => {});
+  await placeWidget(win, widget, monitor);
   // Click-through by default — the user only needs real mouse input while
   // actively repositioning it (see setWidgetEditing).
   await win.setIgnoreCursorEvents(true);
@@ -109,7 +109,7 @@ export async function sendWidgetToBack(id: string): Promise<void> {
 export async function closeWidgetWindow(id: string): Promise<void> {
   if (!isTauri()) return;
   const win = await WebviewWindow.getByLabel(widgetLabel(id));
-  await win?.close();
+  await win?.destroy();
 }
 
 export async function widgetWindowExists(id: string): Promise<boolean> {
@@ -126,6 +126,7 @@ export async function setWidgetEditing(id: string, editing: boolean): Promise<vo
   const win = await WebviewWindow.getByLabel(widgetLabel(id));
   if (!win) return;
   await win.setIgnoreCursorEvents(!editing);
+  await win.setAlwaysOnTop(editing).catch(() => {});
 }
 
 /** Live-resizes an already-open widget window — used by the style editor's
@@ -172,4 +173,11 @@ export async function readWidgetOffset(widget: WidgetInstance): Promise<{ offset
     offsetY: (pos.y - monitor.position.y) / monitor.scaleFactor,
     monitorName: monitor.name,
   };
+}
+
+export async function repositionWidget(widget: WidgetInstance) {
+  if (!isTauri()) return;
+  const win = await WebviewWindow.getByLabel(widgetLabel(widget.id));
+  if (win) await placeWidget(win, widget, await resolveMonitor(widget.monitorName));
+  else await spawnWidgetWindow(widget);
 }

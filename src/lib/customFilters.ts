@@ -1,4 +1,4 @@
-import type { Adjustments } from "./photoFilters";
+import { normalizeAdjustments, type Adjustments } from "./photoFilters";
 
 const STORAGE_KEY = "wallery:custom-filters";
 
@@ -13,7 +13,7 @@ export function loadCustomFilters(): CustomFilter[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.map(f => ({ ...f, adjust: normalizeAdjustments(f.adjust) })) : [];
   } catch {
     return [];
   }

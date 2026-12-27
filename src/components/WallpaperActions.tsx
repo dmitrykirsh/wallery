@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Download, Monitor } from "lucide-react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import type { Wallpaper } from "../lib/types";
@@ -54,6 +55,12 @@ export default function WallpaperActions({ wallpaper, onToast, size = "sm", fill
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!open) return;
+    const menu = menuRef.current;
+    if (menu) {
+      menu.style.maxHeight = `${window.innerHeight - menu.offsetTop - MARGIN}px`;
+      menu.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    }
     function onDocClick(e: MouseEvent) {
       if (
         ref.current &&
@@ -64,9 +71,22 @@ export default function WallpaperActions({ wallpaper, onToast, size = "sm", fill
         setOpen(null);
       }
     }
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      ref.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
+      setOpen(null);
+    }
+    function onResize() { setOpen(null); }
     document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
-  }, []);
+    document.addEventListener("keydown", dismiss, true);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", dismiss, true);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open]);
 
   function toggleMenu(which: "set" | "save") {
     if (open === which) {
@@ -139,13 +159,15 @@ export default function WallpaperActions({ wallpaper, onToast, size = "sm", fill
   const labelClass = fill ? "flex-1 text-center font-medium" : "font-medium";
 
   return (
-    <div ref={ref} className={containerClass} onClick={(e) => e.stopPropagation()}>
+    <div ref={ref} className={`action-pair ${size} ${fill ? "wide" : ""} ${containerClass}`} onClick={(e) => e.stopPropagation()}>
       <motion.div whileTap={{ scale: 0.96 }} className={btnWrapClass} style={{ background: "var(--gradient-accent)" }}>
-        <button type="button" onClick={applySet} className={`${labelClass} ${pad}`} style={{ color: "var(--color-accent-ink)" }}>
-          {busy === "set" ? t("action.setting") : t("action.set")}
+        <button type="button" onClick={applySet} disabled={!!busy} aria-label={t("action.set")} title={t("action.set")} className={`${labelClass} ${pad}`} style={{ color: "var(--color-accent-ink)" }}>
+          {busy === "set" ? <span className="busy-ring" /> : <Monitor size={17} />}
+          <span className="action-text">{busy === "set" ? t("action.setting") : t("action.set")}</span>
         </button>
         <button
           type="button"
+          aria-expanded={open === "set"}
           onClick={() => toggleMenu("set")}
           aria-label={t("menu.monitor")}
           className="flex items-center border-l px-1.5"
@@ -158,11 +180,13 @@ export default function WallpaperActions({ wallpaper, onToast, size = "sm", fill
       </motion.div>
 
       <motion.div whileTap={{ scale: 0.96 }} className={`glass ${btnWrapClass}`}>
-        <button type="button" onClick={() => applySave(folder)} className={`${labelClass} ${pad}`} style={{ color: "var(--color-ink)" }}>
-          {busy === "save" ? t("action.downloading") : t("action.download")}
+        <button type="button" onClick={() => applySave(folder)} disabled={!!busy} aria-label={t("action.download")} title={t("action.download")} className={`${labelClass} ${pad}`} style={{ color: "var(--color-ink)" }}>
+          {busy === "save" ? <span className="busy-ring" /> : <Download size={17} />}
+          <span className="action-text">{busy === "save" ? t("action.downloading") : t("action.download")}</span>
         </button>
         <button
           type="button"
+          aria-expanded={open === "save"}
           onClick={() => toggleMenu("save")}
           aria-label={t("menu.folder")}
           className="flex items-center border-l px-1.5"
@@ -179,11 +203,12 @@ export default function WallpaperActions({ wallpaper, onToast, size = "sm", fill
         createPortal(
           <motion.div
             ref={menuRef}
+            data-action-menu=""
             onClick={(e) => e.stopPropagation()}
             initial={{ opacity: 0, scale: 0.94, y: menuPos.origin === "top" ? -6 : 6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.15, ease: "easeOut" }}
-            className="glass-strong fixed z-[100] w-56 rounded-2xl p-3 text-left"
+            className="glass-strong fixed max-h-[85dvh] overflow-y-auto z-[100] w-56 rounded-2xl p-3 text-left"
             style={{ top: menuPos.top, left: menuPos.left }}
           >
             <p className="mb-1.5 text-xs font-medium uppercase" style={{ color: "var(--color-ink-faint)" }}>
@@ -241,11 +266,12 @@ export default function WallpaperActions({ wallpaper, onToast, size = "sm", fill
         createPortal(
           <motion.div
             ref={menuRef}
+            data-action-menu=""
             onClick={(e) => e.stopPropagation()}
             initial={{ opacity: 0, scale: 0.94, y: menuPos.origin === "top" ? -6 : 6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.15, ease: "easeOut" }}
-            className="glass-strong fixed z-[100] w-64 rounded-2xl p-3 text-left"
+            className="glass-strong fixed max-h-[85dvh] overflow-y-auto z-[100] w-64 rounded-2xl p-3 text-left"
             style={{ top: menuPos.top, left: menuPos.left }}
           >
             <p className="mb-1.5 text-xs font-medium uppercase" style={{ color: "var(--color-ink-faint)" }}>

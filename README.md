@@ -5,78 +5,64 @@
 [![License](https://img.shields.io/github/license/dmitrykirsh/wallery)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/dmitrykirsh/wallery?style=social)](https://github.com/dmitrykirsh/wallery)
 
-A fast, modern desktop wallpaper browser for [Wallhaven](https://wallhaven.cc), built with Tauri + React. Browse, filter, crop, and automatically rotate wallpapers — without ever leaving a native desktop app.
+Wallery is a Windows app for finding wallpapers on [Wallhaven](https://wallhaven.cc), editing them and setting a different background on each monitor.
 
-## Features
+**[Download Wallery for Windows x64](https://github.com/dmitrykirsh/wallery/releases/latest)** · Choose the `.exe` installer for a typical setup or the `.msi` package for Windows Installer.
 
-### Browse & get recommendations
+![Wallery home with a featured winter landscape, sidebar and recommendations](screenshots/home.webp)
 
-A rotating hero banner (Hot / Top list / Latest / your own custom tags) and a personalized "Recommended for you" row based on your favorites and search history, plus an endless feed of wallpapers grouped by tag.
+## Find a wallpaper
 
-<p align="center"><img src="screenshots/home.webp" alt="Home page"></p>
+Browse Hot, Top and Latest, or search for a subject. Filter by color, aspect ratio and resolution. Choose **At least** to include larger images you can crop, or **Exactly** for a pixel-perfect match.
 
-### Search like on Wallhaven itself
+![Resolution picker with minimum and exact sizes in the Hot feed](screenshots/filters.webp)
 
-The same resolution, aspect ratio, color, and sorting filters as the original site — including "At least" / "Exactly" resolution matching and grouped aspect ratios.
+Save favorites and rate suggestions to shape your recommendations. You can revisit wallpapers in your history and return to previous searches.
 
-<p align="center">
-  <img src="screenshots/filters.webp" alt="Resolution filter"><br>
-  <img src="screenshots/recommendations.webp" alt="Wallery Recommendations">
-</p>
+![Recommended wallpapers in the graphite gallery](screenshots/recommendations.webp)
 
-### Crop to your exact screen
+## Edit and crop
 
-Open any wallpaper, pick your monitor's resolution (auto-detected) or a custom size, pan and zoom to frame it, then save the crop or set it as your wallpaper directly.
+Try a color preset, adjust its strength and tint shadows and highlights independently. Drag the comparison slider to see how the edit changes the original.
 
-<p align="center"><img src="screenshots/crop.webp" alt="Wallpaper detail with crop tool"></p>
+![The Dusk preset with a split view of the original and edited wallpaper](screenshots/editor.webp)
 
-### Automatic wallpaper slideshow
+Select a detected monitor or enter a custom resolution. Pan and zoom to frame the image, then save the crop or apply it directly to your desktop.
 
-Set up rules — by tag, source, resolution, color, orientation — and Wallery rotates your wallpaper on a schedule, even per monitor, while running quietly in the tray.
+![Framing a wallpaper for a second 2560 × 1440 monitor](screenshots/crop.webp)
 
-<p align="center"><img src="screenshots/slideshow.webp" alt="Slideshow rules"></p>
+## Design a desktop clock
 
-### Desktop clock widgets
+Choose from nine graphic designs and ten classic styles. Customize the typeface, colors, background and size, then position the clock on any monitor. Add the date or a weather forecast, and export your design to share it.
 
-Add a clock straight onto your desktop — draggable, resizable, and sitting behind your other windows. 10 built-in presets or a full editor (fonts, colors, glass backgrounds, outline, divider, rotation, opacity, analog or digital), plus live date and weather with a 3-day forecast, per-monitor placement, and exporting a style to share with others.
+| Clock gallery | Live preview |
+| --- | --- |
+| ![Gallery of nine graphic clock designs](screenshots/widget-clock.webp) | ![Orbit clock with a live preview and color controls](screenshots/widget-settings.webp) |
 
-<p align="center">
-  <table>
-    <tr>
-      <td><img src="screenshots/widget-settings.webp" alt="Clock widget editor" height="360"></td>
-      <td><img src="screenshots/widget-clock.webp" alt="Clock widget on the desktop" height="360"></td>
-    </tr>
-  </table>
-</p>
+## Schedule a slideshow
 
-Also included: favorites, view history, a photo editor with crop and color adjustments, smarter recommendations that adapt to your feedback, search history, a multi-language UI (RU / EN / ES / FR / DE / ZH), launch-on-startup, and a system tray icon that keeps the slideshow running when the window is closed.
+Choose a source, tags, resolution and interval for each monitor. Wallery can start with Windows and keep the slideshow running from the system tray when you close the window.
 
-## Download
+<p align="center"><img src="screenshots/slideshow.webp" width="520" alt="Hourly slideshow with mountain wallpapers and expanded filters"></p>
 
-Grab the latest Windows installer from [Releases](../../releases) (`.exe` or `.msi`).
+## Languages and access
 
-> Wallery talks to the [Wallhaven API](https://wallhaven.cc/api/v1). You'll need a free Wallhaven account and an API key (Settings → wallhaven.cc/settings/account) to see NSFW-flagged results.
+Wallery is available in English, Russian, Spanish, French, German and Chinese. The screenshots above use an English demo profile and sample monitor settings.
 
-## Building from source
+Wallery uses the [Wallhaven API](https://wallhaven.cc/api/v1). To include NSFW results, get an API key from your [Wallhaven account settings](https://wallhaven.cc/settings/account) and enter it in Wallery's settings.
+
+## Build from source
+
+Install Node.js, Rust and the [Tauri prerequisites for Windows](https://tauri.app/start/prerequisites/). Wallery uses Tauri 2, React, TypeScript and Tailwind CSS.
 
 ```bash
-npm install
-npm run tauri dev    # run in dev mode
-npm run tauri build  # build a release installer
+npm ci
+npm test
+npm run tauri dev
 ```
 
-Requires Node.js and the Rust toolchain — see the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
-
-Windows only for now — wallpaper-setting, monitor detection, and autostart all go through Windows-specific APIs.
-
-## Tech
-
-Tauri 2 (Rust) + React + TypeScript + Tailwind CSS, talking to the Wallhaven API.
+Run `npm run tauri build` to create the Windows installers.
 
 ## License
 
-[MIT](LICENSE)
-
----
-
-Not affiliated with Wallhaven — just a desktop client for its public API.
+[MIT](LICENSE). Wallery is an independent client for Wallhaven's public API.

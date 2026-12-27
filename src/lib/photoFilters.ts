@@ -1,9 +1,5 @@
-/** Color adjustments applied to a wallpaper before cropping/exporting,
- * expressed directly as CSS `filter()` function arguments so the live
- * preview (a plain `filter` style on an <img>) and the final baked-in
- * output (the same string handed to a canvas 2d context) are always
- * pixel-for-pixel identical — there's no separate "preview math" and
- * "export math" to keep in sync. */
+import type { TranslationKey } from "./i18n";
+
 export interface Adjustments {
   brightness: number; // 100 = neutral
   contrast: number; // 100 = neutral
@@ -11,7 +7,20 @@ export interface Adjustments {
   hue: number; // degrees, 0 = neutral
   sepia: number; // 0 = neutral
   grayscale: number; // 0 = neutral
-  invert: number; // 0 = neutral
+  invert: number;
+  strength: number;
+  shadows: number;
+  highlights: number;
+  temperature: number;
+  tint: number;
+  vibrance: number;
+  fade: number;
+  grain: number;
+  vignette: number;
+  shadowColor: string;
+  lightColor: string;
+  toning: number;
+  duotone: boolean;
 }
 
 export const NEUTRAL_ADJUSTMENTS: Adjustments = {
@@ -22,63 +31,78 @@ export const NEUTRAL_ADJUSTMENTS: Adjustments = {
   sepia: 0,
   grayscale: 0,
   invert: 0,
+  strength: 100,
+  shadows: 0, highlights: 0, temperature: 0, tint: 0, vibrance: 0,
+  fade: 0, grain: 0, vignette: 0,
+  shadowColor: "#19667b", lightColor: "#ffb363", toning: 0, duotone: false,
 };
 
+/** Saved presets from earlier releases only have the first seven fields. */
+export function normalizeAdjustments(input: Partial<Adjustments>): Adjustments {
+  return { ...NEUTRAL_ADJUSTMENTS, ...input };
+}
+
 export function isNeutral(a: Adjustments): boolean {
-  return adjustmentsEqual(a, NEUTRAL_ADJUSTMENTS);
+  return a.strength === 0 || (Object.keys(NEUTRAL_ADJUSTMENTS) as (keyof Adjustments)[]).every(
+    key => ["strength", "shadowColor", "lightColor", "duotone"].includes(key) || a[key] === NEUTRAL_ADJUSTMENTS[key],
+  );
 }
 
-export function adjustmentsEqual(a: Adjustments, b: Adjustments): boolean {
-  return a.brightness === b.brightness && a.contrast === b.contrast && a.saturation === b.saturation && a.hue === b.hue && a.sepia === b.sepia && a.grayscale === b.grayscale && a.invert === b.invert;
-}
-
-export function cssFilterString(a: Adjustments): string {
-  return [
-    `brightness(${a.brightness}%)`,
-    `contrast(${a.contrast}%)`,
-    `saturate(${a.saturation}%)`,
-    `hue-rotate(${a.hue}deg)`,
-    a.sepia ? `sepia(${a.sepia}%)` : "",
-    a.grayscale ? `grayscale(${a.grayscale}%)` : "",
-    a.invert ? `invert(${a.invert}%)` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
-export interface FilterPreset {
-  id: string;
-  name: string;
+export interface Look {
+  id: TranslationKey;
+  group: "film" | "cinema" | "graphic";
   adjust: Adjustments;
 }
 
-function preset(id: string, name: string, overrides: Partial<Adjustments>): FilterPreset {
+function look(group: Look["group"], id: TranslationKey, shadowColor: string, lightColor: string, toning: number, patch: Partial<Adjustments>): Look {
+  return { group, id, adjust: normalizeAdjustments({ shadowColor, lightColor, toning, ...patch }) };
+}
+
+export const LOOKS: Look[] = [
+  look("cinema", "look.coast", "#086875", "#ffae64", 55, { contrast: 118, shadows: 18, highlights: -24, vibrance: 30, vignette: 24 }),
+  look("cinema", "look.dusk", "#302064", "#ff8172", 62, { contrast: 110, temperature: 17, fade: 8, highlights: 12, grain: 10 }),
+  look("cinema", "look.north", "#052d57", "#acf2ff", 65, { saturation: 66, contrast: 116, brightness: 87, tint: -11, vignette: 34 }),
+  look("cinema", "look.ember", "#461616", "#ffd171", 68, { contrast: 125, highlights: -18, temperature: 32, shadows: 7, vignette: 35 }),
+  look("film", "look.porcelain", "#58476b", "#fff1df", 31, { brightness: 110, fade: 36, saturation: 69, highlights: -15, shadows: 32, grain: 15 }),
+  look("film", "look.pine", "#123a30", "#fff1ac", 58, { contrast: 112, saturation: 72, highlights: -35, fade: 17, grain: 24, vignette: 21 }),
+  look("film", "look.honey", "#612f25", "#ffde8a", 39, { brightness: 108, temperature: 27, shadows: 24, contrast: 114, grain: 32, fade: 26 }),
+  look("film", "look.silver", "#161721", "#fff5e3", 25, { grayscale: 100, contrast: 133, highlights: -16, grain: 47, vignette: 28 }),
+  look("graphic", "look.riso", "#191345", "#ff8056", 100, { duotone: true, contrast: 140, grain: 40 }),
+  look("graphic", "look.ink", "#0b36a7", "#fffad8", 100, { duotone: true, brightness: 110, contrast: 130, grain: 26 }),
+  look("graphic", "look.lime", "#0a1922", "#dbff70", 100, { duotone: true, contrast: 150, vignette: 24 }),
+  look("graphic", "look.iris", "#37077a", "#f7abf9", 100, { duotone: true, contrast: 117, fade: 8, grain: 13 }),
+];
+
+export interface FilterPreset {
+  id: string;
+  name: TranslationKey;
+  adjust: Adjustments;
+}
+
+function preset(id: string, name: TranslationKey, overrides: Partial<Adjustments>): FilterPreset {
   return { id, name, adjust: { ...NEUTRAL_ADJUSTMENTS, ...overrides } };
 }
 
-/** Twenty ready-made looks, roughly in the same spirit as Wallpaper Engine's
- * or a photo app's built-in filter shelf. Names are left in English —
- * like Instagram/Lightroom presets, they read as proper-noun style labels
- * in every language rather than something that needs translating. */
+// The previous named filters remain available under Classic.
 export const PRESET_FILTERS: FilterPreset[] = [
-  preset("vivid", "Vivid", { contrast: 112, saturation: 145 }),
-  preset("vivid-warm", "Vivid Warm", { contrast: 108, saturation: 130, hue: -8, brightness: 104 }),
-  preset("vivid-cool", "Vivid Cool", { contrast: 110, saturation: 125, hue: 10, brightness: 102 }),
-  preset("dramatic", "Dramatic", { contrast: 140, saturation: 90, brightness: 95 }),
-  preset("dramatic-cool", "Dramatic Cool", { contrast: 135, saturation: 85, hue: 12, brightness: 92 }),
-  preset("mono", "Mono", { grayscale: 100, contrast: 108 }),
-  preset("noir", "Noir", { grayscale: 100, contrast: 145, brightness: 88 }),
-  preset("silvertone", "Silvertone", { grayscale: 100, brightness: 112, contrast: 95 }),
-  preset("sepia", "Sepia", { sepia: 75, contrast: 105, saturation: 95 }),
-  preset("vintage", "Vintage", { sepia: 35, saturation: 80, contrast: 92, brightness: 106 }),
-  preset("faded", "Faded", { contrast: 82, saturation: 65, brightness: 110 }),
-  preset("chrome", "Chrome", { saturation: 140, contrast: 118, brightness: 102 }),
-  preset("cool", "Cool", { hue: 15, saturation: 108, brightness: 102 }),
-  preset("warm", "Warm", { hue: -12, saturation: 112, brightness: 104 }),
-  preset("golden-hour", "Golden Hour", { sepia: 25, saturation: 122, hue: -8, brightness: 106 }),
-  preset("moody-blue", "Moody Blue", { hue: 25, saturation: 90, contrast: 116, brightness: 90 }),
-  preset("pastel", "Pastel", { saturation: 55, brightness: 114, contrast: 88 }),
-  preset("high-key", "High Key", { brightness: 122, contrast: 88, saturation: 95 }),
-  preset("low-key", "Low Key", { brightness: 78, contrast: 132, saturation: 100 }),
-  preset("inverted", "Inverted", { invert: 100 }),
+  preset("vivid", "classic.vivid", { contrast: 112, saturation: 145 }),
+  preset("vivid-warm", "classic.vivid-warm", { contrast: 108, saturation: 130, hue: -8, brightness: 104 }),
+  preset("vivid-cool", "classic.vivid-cool", { contrast: 110, saturation: 125, hue: 10, brightness: 102 }),
+  preset("dramatic", "classic.dramatic", { contrast: 140, saturation: 90, brightness: 95 }),
+  preset("dramatic-cool", "classic.dramatic-cool", { contrast: 135, saturation: 85, hue: 12, brightness: 92 }),
+  preset("mono", "classic.mono", { grayscale: 100, contrast: 108 }),
+  preset("noir", "classic.noir", { grayscale: 100, contrast: 145, brightness: 88 }),
+  preset("silvertone", "classic.silvertone", { grayscale: 100, brightness: 112, contrast: 95 }),
+  preset("sepia", "classic.sepia", { sepia: 75, contrast: 105, saturation: 95 }),
+  preset("vintage", "classic.vintage", { sepia: 35, saturation: 80, contrast: 92, brightness: 106 }),
+  preset("faded", "classic.faded", { contrast: 82, saturation: 65, brightness: 110 }),
+  preset("chrome", "classic.chrome", { saturation: 140, contrast: 118, brightness: 102 }),
+  preset("cool", "classic.cool", { hue: 15, saturation: 108, brightness: 102 }),
+  preset("warm", "classic.warm", { hue: -12, saturation: 112, brightness: 104 }),
+  preset("golden-hour", "classic.golden-hour", { sepia: 25, saturation: 122, hue: -8, brightness: 106 }),
+  preset("moody-blue", "classic.moody-blue", { hue: 25, saturation: 90, contrast: 116, brightness: 90 }),
+  preset("pastel", "classic.pastel", { saturation: 55, brightness: 114, contrast: 88 }),
+  preset("high-key", "classic.high-key", { brightness: 122, contrast: 88, saturation: 95 }),
+  preset("low-key", "classic.low-key", { brightness: 78, contrast: 132, saturation: 100 }),
+  preset("inverted", "classic.inverted", { invert: 100 }),
 ];

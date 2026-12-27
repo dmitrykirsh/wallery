@@ -3,13 +3,22 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+#[cfg(target_os = "android")]
+mod android;
+
 const WALLHAVEN_API_BASE: &str = "https://wallhaven.cc/api/v1";
 
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .user_agent("Wallery/0.1 (desktop wallpaper app)")
-        .build()
-        .expect("failed to build http client")
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(8))
+                .user_agent("Wallery/0.1 (desktop wallpaper app)")
+                .build()
+                .expect("failed to build http client")
+        })
+        .clone()
 }
 
 /// Proxies a GET request to the Wallhaven API so the frontend never has to deal with CORS.
@@ -20,6 +29,7 @@ async fn api_get(path: String, params: HashMap<String, String>) -> Result<serde_
     let response = client
         .get(&url)
         .query(&params)
+        .timeout(std::time::Duration::from_secs(20))
         .send()
         .await
         .map_err(|e| format!("Network error: {e}"))?;
@@ -39,6 +49,7 @@ async fn download_bytes(url: &str) -> Result<(bytes::Bytes, String), String> {
     let client = http_client();
     let response = client
         .get(url)
+        .timeout(std::time::Duration::from_secs(45))
         .send()
         .await
         .map_err(|e| format!("Network error: {e}"))?;
@@ -62,29 +73,24 @@ async fn download_bytes(url: &str) -> Result<(bytes::Bytes, String), String> {
     Ok((bytes, extension))
 }
 
-fn mime_for_extension(ext: &str) -> &'static str {
-    match ext.to_ascii_lowercase().as_str() {
-        "png" => "image/png",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        _ => "image/jpeg",
-    }
-}
-
-/// Fetches an image through Rust's own HTTP client instead of the webview's,
-/// and returns it as a base64 data URL. This exists purely as a fallback for
-/// when the webview's own network stack refuses a request that a plain HTTP
-/// client has no trouble with at all — observed specifically for full-size
-/// (never thumbnail) NSFW/sketchy originals, consistent with some local
-/// security software treating an unsigned, freshly-built exe's *browser
-/// engine* traffic to adult-content domains with more suspicion than a
-/// generic outbound HTTP request from the process. Not meant as the normal
-/// path — only as a last resort after the direct <img> attempts are exhausted.
+/// Use the same offline files and HTTP path as Set Wallpaper. Tauri can
+/// transfer the encoded image as binary without base64 or JPEG conversion.
 #[tauri::command]
-async fn fetch_image_data_url(url: String) -> Result<String, String> {
-    let (bytes, extension) = download_bytes(&url).await?;
-    let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
-    Ok(format!("data:{};base64,{}", mime_for_extension(&extension), encoded))
+async fn preview_wallpaper(
+    app: tauri::AppHandle,
+    id: String,
+    url: String,
+    refresh: bool,
+) -> Result<tauri::ipc::Response, String> {
+    if !valid_id(&id) || !url.starts_with("https://w.wallhaven.cc/full/") {
+        return Err("Invalid wallpaper".into());
+    }
+    let (bytes, _) = if refresh {
+        download_original(&url).await?
+    } else {
+        bytes_for(&app, &id, &url).await?
+    };
+    Ok(tauri::ipc::Response::new(bytes.to_vec()))
 }
 
 // IDesktopWallpaper::SetWallpaper refuses files under %LOCALAPPDATA% (returns
@@ -116,6 +122,7 @@ struct MonitorInfo {
 /// raw base64-encoded JPEG payload, no `data:...;base64,` prefix.
 #[tauri::command]
 async fn save_edited_wallpaper(
+    app: tauri::AppHandle,
     id: String,
     data_base64: String,
     monitor: Option<String>,
@@ -145,7 +152,7 @@ async fn save_edited_wallpaper(
         return Ok(dest.to_string_lossy().to_string());
     }
 
-    apply_wallpaper(&path, monitor.as_deref(), "fill")?;
+    apply_wallpaper(&app, &path, monitor.as_deref(), "fill")?;
     Ok(path.to_string_lossy().to_string())
 }
 
@@ -235,10 +242,39 @@ fn read_cached_full(app: &tauri::AppHandle, id: &str) -> Option<(bytes::Bytes, S
     Some((bytes::Bytes::from(data), ext))
 }
 
+// Keep at most one original for a quick preview → set/save (or the
+// reverse). Never hold the lock over a file read or a network request.
+struct RecentImage {
+    url: String,
+    bytes: bytes::Bytes,
+    extension: String,
+}
+
+static RECENT_IMAGE: std::sync::Mutex<Option<RecentImage>> = std::sync::Mutex::new(None);
+
+async fn download_original(url: &str) -> Result<(bytes::Bytes, String), String> {
+    let (bytes, extension) = download_bytes(url).await?;
+    if bytes.len() <= 32 * 1024 * 1024 {
+        if let Ok(mut slot) = RECENT_IMAGE.lock() {
+            *slot = Some(RecentImage {
+                url: url.to_owned(),
+                bytes: bytes.clone(),
+                extension: extension.clone(),
+            });
+        }
+    }
+    Ok((bytes, extension))
+}
+
 async fn bytes_for(app: &tauri::AppHandle, id: &str, url: &str) -> Result<(bytes::Bytes, String), String> {
+    if let Ok(slot) = RECENT_IMAGE.lock() {
+        if let Some(image) = slot.as_ref().filter(|image| image.url == url) {
+            return Ok((image.bytes.clone(), image.extension.clone()));
+        }
+    }
     match read_cached_full(app, id) {
         Some(cached) => Ok(cached),
-        None => download_bytes(url).await,
+        None => download_original(url).await,
     }
 }
 
@@ -261,7 +297,11 @@ async fn cache_favorite(app: tauri::AppHandle, id: String, thumb_url: String, fu
         if find_cached(&dir, &id, kind).is_some() {
             continue;
         }
-        let (bytes, ext) = download_bytes(&url).await?;
+        let (bytes, ext) = if kind == "full" {
+            bytes_for(&app, &id, &url).await?
+        } else {
+            download_bytes(&url).await?
+        };
         let tmp = dir.join(format!("{id}.{kind}.part"));
         std::fs::write(&tmp, &bytes).map_err(|e| format!("Failed to cache image: {e}"))?;
         std::fs::rename(&tmp, dir.join(format!("{id}.{kind}.{ext}"))).map_err(|e| format!("Failed to cache image: {e}"))?;
@@ -322,7 +362,7 @@ async fn set_wallpaper(app: tauri::AppHandle, id: String, url: String, monitor: 
     path.push(format!("{id}.{extension}"));
     std::fs::write(&path, &bytes).map_err(|e| format!("Failed to save image: {e}"))?;
 
-    apply_wallpaper(&path, monitor.as_deref(), &style)
+    apply_wallpaper(&app, &path, monitor.as_deref(), &style)
 }
 
 /// Downloads a wallpaper and sets it as the Windows lock screen picture.
@@ -334,13 +374,13 @@ async fn set_lock_screen(app: tauri::AppHandle, id: String, url: String) -> Resu
     path.push(format!("{id}-lock.{extension}"));
     std::fs::write(&path, &bytes).map_err(|e| format!("Failed to save image: {e}"))?;
 
-    tauri::async_runtime::spawn_blocking(move || apply_lock_screen(&path))
+    tauri::async_runtime::spawn_blocking(move || apply_lock_screen(&app, &path))
         .await
         .map_err(|e| format!("Lock screen task failed: {e}"))?
 }
 
 #[cfg(target_os = "windows")]
-fn apply_lock_screen(path: &PathBuf) -> Result<(), String> {
+fn apply_lock_screen(_app: &tauri::AppHandle, path: &PathBuf) -> Result<(), String> {
     use windows::core::HSTRING;
     use windows::core::Interface;
     use windows::Storage::{IStorageFile, StorageFile};
@@ -366,9 +406,14 @@ fn apply_lock_screen(path: &PathBuf) -> Result<(), String> {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
-fn apply_lock_screen(_path: &PathBuf) -> Result<(), String> {
-    Err("Setting the lock screen is only supported on Windows".to_string())
+#[cfg(target_os = "android")]
+fn apply_lock_screen(app: &tauri::AppHandle, path: &PathBuf) -> Result<(), String> {
+    android::set_lock_wallpaper(app, &path.to_string_lossy())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "android")))]
+fn apply_lock_screen(_app: &tauri::AppHandle, _path: &PathBuf) -> Result<(), String> {
+    Err("Setting the lock screen is only supported on Windows and Android".to_string())
 }
 
 #[derive(Serialize)]
@@ -506,7 +551,7 @@ fn monitors_impl() -> Result<Vec<MonitorInfo>, String> {
 }
 
 #[cfg(target_os = "windows")]
-pub fn apply_wallpaper(path: &PathBuf, monitor: Option<&str>, style: &str) -> Result<(), String> {
+pub fn apply_wallpaper(_app: &tauri::AppHandle, path: &PathBuf, monitor: Option<&str>, style: &str) -> Result<(), String> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Shell::{
@@ -551,14 +596,23 @@ pub fn apply_wallpaper(path: &PathBuf, monitor: Option<&str>, style: &str) -> Re
     }
 }
 
-#[cfg(not(target_os = "windows"))]
-pub fn apply_wallpaper(_path: &PathBuf, _monitor: Option<&str>, _style: &str) -> Result<(), String> {
-    Err("Setting the wallpaper is only supported on Windows".to_string())
+// `monitor`/`style` have no Android equivalent (single display, and the OS's
+// own wallpaper scaling always crops-to-fill) — the crop tool already bakes
+// the exact target resolution into the image, so both are ignored here.
+#[cfg(target_os = "android")]
+pub fn apply_wallpaper(app: &tauri::AppHandle, path: &PathBuf, _monitor: Option<&str>, _style: &str) -> Result<(), String> {
+    android::set_home_wallpaper(app, &path.to_string_lossy())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "android")))]
+pub fn apply_wallpaper(_app: &tauri::AppHandle, _path: &PathBuf, _monitor: Option<&str>, _style: &str) -> Result<(), String> {
+    Err("Setting the wallpaper is only supported on Windows and Android".to_string())
 }
 
 /// The tray menu is native OS UI, outside the React app, so it can't read
 /// the app's i18n dictionary directly — the frontend calls this (on load and
 /// whenever the language changes) to rebuild it with translated text.
+#[cfg(desktop)]
 #[tauri::command]
 fn set_tray_labels(app: tauri::AppHandle, show: String, quit: String) -> Result<(), String> {
     use tauri::menu::{Menu, MenuItem};
@@ -573,32 +627,63 @@ fn set_tray_labels(app: tauri::AppHandle, show: String, quit: String) -> Result<
     Ok(())
 }
 
+// No system tray on Android — the frontend calls this unconditionally on
+// load/language-change, so it stays a registered no-op command rather than
+// making every call site branch on platform.
+#[cfg(not(desktop))]
+#[tauri::command]
+fn set_tray_labels(_app: tauri::AppHandle, _show: String, _quit: String) -> Result<(), String> {
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(desktop)]
     use tauri::menu::{Menu, MenuItem};
+    #[cfg(desktop)]
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-    use tauri::{Manager, WindowEvent};
+    #[cfg(desktop)]
+    use tauri::Manager;
+    #[cfg(desktop)]
+    use tauri::WindowEvent;
 
-    tauri::Builder::default()
-        // A second launch (e.g. clicking the shortcut while the first copy is
-        // sitting in the tray, or a copy left over from a crash) must not start
-        // another process — each one spawned its own set of widget windows,
-        // stacking them on top of each other. It just brings the existing
-        // window forward instead.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.show();
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
-        }))
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default();
+
+    // Single-instance relaunch-focuses-existing-window and OS-level autostart
+    // are desktop-only concepts (Android has its own task-launch semantics
+    // and a WorkManager-driven background job instead of an autostart
+    // registration) — see the Android port plan.
+    #[cfg(desktop)]
+    {
+        builder = builder
+            // A second launch (e.g. clicking the shortcut while the first copy is
+            // sitting in the tray, or a copy left over from a crash) must not start
+            // another process — each one spawned its own set of widget windows,
+            // stacking them on top of each other. It just brings the existing
+            // window forward instead.
+            .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+            }))
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                Some(vec!["--autostart".into()]),
+            ));
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        builder = builder.plugin(android::init());
+    }
+
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--autostart".into()]),
-        ))
         .invoke_handler(tauri::generate_handler![
             api_get,
             set_wallpaper,
@@ -614,58 +699,69 @@ pub fn run() {
             storage_load,
             storage_save,
             set_tray_labels,
-            fetch_image_data_url,
+            preview_wallpaper,
             send_widget_to_back
         ])
-        .setup(|app| {
-            // English fallback until the frontend's first setTrayLabels call
-            // (moments after launch) replaces it with the active UI language.
-            let show_item = MenuItem::with_id(app, "show", "Show Wallery", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+        .setup(|_app| {
+            #[cfg(desktop)]
+            {
+                // English fallback until the frontend's first setTrayLabels call
+                // (moments after launch) replaces it with the active UI language.
+                let show_item = MenuItem::with_id(_app, "show", "Show Wallery", true, None::<&str>)?;
+                let quit_item = MenuItem::with_id(_app, "quit", "Quit", true, None::<&str>)?;
+                let menu = Menu::with_items(_app, &[&show_item, &quit_item])?;
 
-            TrayIconBuilder::with_id("main-tray")
-                .icon(app.default_window_icon().unwrap().clone())
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
+                TrayIconBuilder::with_id("main-tray")
+                    .icon(_app.default_window_icon().unwrap().clone())
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, event| match event.id.as_ref() {
+                        "show" => {
+                            if let Some(w) = app.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.set_focus();
+                            }
                         }
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                        let app = tray.app_handle();
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
+                        "quit" => app.exit(0),
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                            let app = tray.app_handle();
+                            if let Some(w) = app.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.set_focus();
+                            }
                         }
-                    }
-                })
-                .build(app)?;
+                    })
+                    .build(_app)?;
 
-            // The main window is created hidden (see tauri.conf.json) so a
-            // normal launch can show it with no flash of an unstyled/empty
-            // frame; autostart's whole point is to start quietly in the
-            // tray, so it's the one case that skips this and stays hidden.
-            let launched_via_autostart = std::env::args().any(|a| a == "--autostart");
-            if !launched_via_autostart {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
+                // The main window is created hidden (see tauri.conf.json) so a
+                // normal launch can show it with no flash of an unstyled/empty
+                // frame; autostart's whole point is to start quietly in the
+                // tray, so it's the one case that skips this and stays hidden.
+                let launched_via_autostart = std::env::args().any(|a| a == "--autostart");
+                if !launched_via_autostart {
+                    if let Some(w) = _app.get_webview_window("main") {
+                        let _ = w.show();
+                    }
                 }
             }
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Desktop: closing the window hides it to the tray instead, so the
+            // slideshow keeps running (see set_tray_labels/quit_app). Android
+            // has no tray to hide to — the OS's own back-button/recents
+            // handling is what backgrounds the app there, so this is a no-op
+            // on that platform.
+            #[cfg(desktop)]
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let _ = window.hide();
                 api.prevent_close();
             }
+            #[cfg(not(desktop))]
+            let _ = (window, event);
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

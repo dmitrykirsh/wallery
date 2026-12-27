@@ -1,8 +1,9 @@
-import type { Lang } from "./i18n";
+import { translate, type Lang } from "./i18n";
 
 export interface HelpSection {
   title: string;
   body: string;
+  studio?: "clock" | "photo";
 }
 
 /** The in-app help. Only ru and en are written out; every other language
@@ -11,7 +12,7 @@ const HELP: Partial<Record<Lang, HelpSection[]>> = {
   ru: [
     {
       title: "Поиск и теги",
-      body: "Введите слово в строке сверху и нажмите Enter — Wallery найдёт обои по тегу. На главной внизу есть облако тегов и ленты по темам: нажмите на тег, чтобы открыть все обои с ним. Кнопка со стрелкой слева от строки поиска возвращает на предыдущий экран.",
+      body: "Нажмите Ctrl + K, введите тег и нажмите Enter. На главной можно сразу выбрать тему под лентой обоев. Стрелка слева от поиска возвращает на предыдущий экран.",
     },
     {
       title: "Фильтры",
@@ -34,8 +35,7 @@ const HELP: Partial<Record<Lang, HelpSection[]>> = {
       body: "«Скачать» сохраняет оригинал в папку. Стрелка рядом позволяет выбрать папку; по умолчанию это Изображения\\Wallery.",
     },
     {
-      title: "Редактирование",
-      body: "В окне просмотра раздел «Редактирование» (только в приложении) позволяет обрезать обои под нужное разрешение — по вашему экрану или своему размеру, — приближать и двигать кадр, а также менять яркость, контраст, насыщенность и другие цвета. Готовые фильтры можно применять, а свои — сохранять. Результат можно поставить на рабочий стол или сохранить файлом.",
+      title: "", body: "", studio: "photo",
     },
     {
       title: "Избранное",
@@ -47,15 +47,14 @@ const HELP: Partial<Record<Lang, HelpSection[]>> = {
     },
     {
       title: "Рекомендации",
-      body: "Wallery подбирает обои по тегам того, что вы смотрите и добавляете в избранное. На главной есть строка «Рекомендуем вам», полная лента — по её заголовку. Стрелки вверх/вниз на карточках — «больше такого» и «убрать». В настройках можно задать свои теги, фильтры для рекомендаций и список запрещённых тегов.",
+      body: "Wallery подбирает обои по тегам того, что вы смотрите и добавляете в избранное. В боковом меню откройте «Рекомендации», чтобы перейти к полной ленте. Стрелки вверх/вниз на карточках — «больше такого» и «убрать». В настройках можно задать свои теги, фильтры для рекомендаций и список запрещённых тегов.",
     },
     {
       title: "Автосмена обоев",
       body: "Кнопка с часами открывает правила автосмены: источник (случайные, новые, горячие, топ или избранное), тег, разрешение, ориентация, интервал и монитор. Для нескольких мониторов можно сделать отдельное правило на каждый. Смена работает, пока приложение запущено (оно живёт в трее).",
     },
     {
-      title: "Виджеты",
-      body: "Кнопка с четырьмя квадратами — виджеты рабочего стола. «Добавить часы» создаёт часы, «Настроить» открывает редактор: готовые стили, размер, фон, шрифт, цвета, поворот и другое; свои стили можно сохранять и переносить экспортом/импортом. «Переместить» позволяет перетащить часы в нужное место экрана, затем нажмите «Готово».",
+      title: "", body: "", studio: "clock",
     },
     {
       title: "Настройки",
@@ -73,7 +72,7 @@ const HELP: Partial<Record<Lang, HelpSection[]>> = {
   en: [
     {
       title: "Search and tags",
-      body: "Type a word into the bar at the top and press Enter — Wallery searches wallpapers by that tag. The home page has a tag cloud and topic rows: click a tag to open every wallpaper with it. The arrow button left of the search bar returns to the previous screen.",
+      body: "Press Ctrl + K, type a word into the search bar and press Enter — Wallery searches wallpapers by that tag. The home page has a list of topics and topic rows: click a tag to open every wallpaper with it. The arrow button left of the search bar returns to the previous screen.",
     },
     {
       title: "Filters",
@@ -96,8 +95,7 @@ const HELP: Partial<Record<Lang, HelpSection[]>> = {
       body: "\"Download\" saves the original to a folder. The arrow next to it lets you choose the folder; the default is Pictures\\Wallery.",
     },
     {
-      title: "Editing",
-      body: "The \"Edit\" section in the viewer (desktop app only) lets you crop a wallpaper to the exact resolution — your screen or a custom size — zoom and move the frame, and adjust brightness, contrast, saturation and other color settings. Apply ready-made filters or save your own. Set the result as your wallpaper or save it as a file.",
+      title: "", body: "", studio: "photo",
     },
     {
       title: "Favorites",
@@ -109,15 +107,14 @@ const HELP: Partial<Record<Lang, HelpSection[]>> = {
     },
     {
       title: "Recommendations",
-      body: "Wallery picks wallpapers based on the tags of what you view and favorite. The home page has a \"Recommended for you\" row; the full feed opens from its title. The up/down arrows on cards mean \"more like this\" and \"remove\". In Settings you can set your own tags, recommendation filters and a list of blocked tags.",
+      body: "Wallery picks wallpapers based on the tags of what you view and favorite. Select Recommendations in the sidebar for the full feed. The up/down arrows on cards mean \"more like this\" and \"remove\". In Settings you can set your own tags, recommendation filters and a list of blocked tags.",
     },
     {
       title: "Wallpaper slideshow",
       body: "The clock button opens slideshow rules: source (random, latest, hot, toplist or favorites), tag, resolution, orientation, interval and monitor. With several monitors you can make a separate rule for each. It runs while the app is running (it lives in the tray).",
     },
     {
-      title: "Widgets",
-      body: "The four-squares button opens desktop widgets. \"Add clock\" creates a clock, \"Customize\" opens the editor: presets, size, background, font, colors, rotation and more; save your own styles and share them via export/import. \"Move\" lets you drag the clock to the right spot on screen — click \"Done\" when finished.",
+      title: "", body: "", studio: "clock",
     },
     {
       title: "Settings",
@@ -135,5 +132,9 @@ const HELP: Partial<Record<Lang, HelpSection[]>> = {
 };
 
 export function getHelp(lang: Lang): HelpSection[] {
-  return HELP[lang] ?? HELP.en ?? [];
+  return (HELP[lang] ?? HELP.en ?? []).map(section => {
+    if (section.studio === "clock") return { title: translate(lang, "widgets.title"), body: translate(lang, "help.clockDesign") };
+    if (section.studio === "photo") return { title: translate(lang, "studio.open"), body: translate(lang, "help.photoDesign") };
+    return section;
+  });
 }

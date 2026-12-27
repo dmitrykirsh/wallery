@@ -53,7 +53,7 @@ export default function ApiDownNotice({ error, favoritesCount, onOpenFavorites, 
         <circle cx="34" cy="98" r="1.6" fill="var(--color-ink-faint)" />
       </svg>
 
-      <h2 className="mt-4 font-serif font-semibold text-heading-lg" style={{ color: "var(--color-ink)" }}>
+      <h2 className="mt-4 font-semibold text-heading-lg" style={{ color: "var(--color-ink)" }}>
         {t("apiDown.title")}
       </h2>
       <p className="mt-2 text-sm" style={{ color: "var(--color-ink-muted)" }}>

@@ -1,10 +1,13 @@
 import React from "react";
+import { MotionConfig } from "framer-motion";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import WidgetOverlay from "./components/widgets/WidgetOverlay";
 import { LangProvider } from "./lib/LangContext";
 import { initDurableStorage } from "./lib/durableStorage";
 import "./index.css";
+import "./studio.css";
+import "./clocks.css";
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
 
@@ -29,7 +32,7 @@ if (widgetMatch) {
     root.render(
       <React.StrictMode>
         <LangProvider>
-          <App />
+          <MotionConfig reducedMotion="user"><App /></MotionConfig>
         </LangProvider>
       </React.StrictMode>,
     ),

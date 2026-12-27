@@ -30,7 +30,7 @@ import { loadWidgets } from "./lib/widgets";
 import { spawnWidgetWindow, widgetWindowExists } from "./lib/widgetWindow";
 import type { Filters, Wallpaper } from "./lib/types";
 
-type View = "home" | "results" | "favorites" | "history" | "recommendations";
+export type View = "home" | "results" | "favorites" | "history" | "recommendations";
 interface NavEntry {
   view: View;
   filters: Filters;
@@ -109,6 +109,7 @@ function App() {
   }
 
   function goBack() {
+    window.scrollTo(0, 0);
     setNavStack((stack) => {
       if (stack.length === 0) return stack;
       const prev = stack[stack.length - 1];
@@ -191,12 +192,13 @@ function App() {
   }
 
   function navigateTo(next: View) {
-    if (next === view) return;
+    if (next === view) { window.scrollTo(0, 0); return; }
     pushNav();
     setView(next);
   }
 
   function runSearch(query: string) {
+    window.scrollTo(0, 0);
     pushNav();
     recordSearch(query);
     setFilters({
@@ -216,6 +218,7 @@ function App() {
   }
 
   function runSort(sorting: Filters["sorting"], topRange?: Filters["topRange"]) {
+    window.scrollTo(0, 0);
     pushNav();
     setFilters({
       ...defaultFilters(),
@@ -237,9 +240,13 @@ function App() {
   }
 
   return (
-    <div className="isolate min-h-screen" style={{ background: "var(--color-bg)" }}>
+    <div className="app-shell isolate min-h-screen" style={{ background: "var(--color-bg)" }}>
       <TopBar
-        query={filters.query}
+        view={view}
+        filters={filters}
+        onQuickSort={runSort}
+        onOpenRecommendations={() => navigateTo("recommendations")}
+        query={view === "results" ? filters.query : ""}
         favoritesCount={favorites.length}
         slideshowActive={slideshowRules.some((r) => r.enabled)}
         canGoBack={navStack.length > 0}
@@ -369,6 +376,7 @@ function App() {
 
       {active && (
         <Lightbox
+          key={active.id}
           wallpaper={active}
           apiKey={settings.apiKey}
           favorite={isFavorite(active.id)}

@@ -1,17 +1,19 @@
+import { useDialog } from "../lib/useDialog";
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import type { Tag, Wallpaper } from "../lib/types";
 import { getWallpaper } from "../lib/api";
 import WallpaperActions from "./WallpaperActions";
-import FallbackImage from "./FallbackImage";
+import { useOriginal } from "../lib/useOriginal";
+import { RotateCw, SlidersHorizontal } from "lucide-react";
 import EditPanel from "./EditPanel";
 import ContextMenu, { type ContextMenuAction } from "./ContextMenu";
 import { blockTag, bumpTagStatByName } from "../lib/recommendationEngine";
 import { requireQuery, resolveSimilarQuery } from "../lib/similarSearch";
-import { getCachedFull, getCachedThumb, useFavoritesCacheVersion } from "../lib/favoritesCache";
-import { isApiDown } from "../lib/connectivity";
+import { getCachedThumb, useFavoritesCacheVersion } from "../lib/favoritesCache";
 import { useLang } from "../lib/LangContext";
 import { isTauri, openInBrowser } from "../lib/tauri";
+import { longPressHandlers, usePressState } from "../lib/useLongPress";
 
 const VIEW_MIN_ZOOM = 1;
 const VIEW_MAX_ZOOM = 5;
@@ -40,15 +42,6 @@ interface Props {
   onToast: (message: string) => void;
 }
 
-/** A favorite's offline copy is tried after the network file normally, but
- * first once the API is known to be down, so nobody sits through failed
- * retries to see something already stored on disk. */
-function fullSources(w: Wallpaper): string[] {
-  const cached = getCachedFull(w.id);
-  if (!cached) return [w.path];
-  return isApiDown() ? [cached, w.path] : [w.path, cached];
-}
-
 export default function Lightbox({
   wallpaper,
   apiKey,
@@ -67,22 +60,28 @@ export default function Lightbox({
   onToggleFavorite,
   onToast,
 }: Props) {
+  const [editOpen, setEditOpen] = useState(false);
+  const original = useRef<HTMLImageElement>(null);
+  const dialog = useDialog(editOpen ? () => setEditOpen(false) : onClose);
   const { t } = useLang();
   const [detail, setDetail] = useState<Wallpaper>(wallpaper);
-  const [imgLoaded, setImgLoaded] = useState(false);
-  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
-  const [mainImageFailed, setMainImageFailed] = useState(false);
+  const preview = useOriginal(wallpaper);
+  const thumb = getCachedThumb(wallpaper.id) ??
+    (wallpaper.dimension_x >= wallpaper.dimension_y ? wallpaper.thumbs.large : wallpaper.thumbs.original);
+
   const [tagMenu, setTagMenu] = useState<{ tag: Tag; pos: { x: number; y: number } } | null>(null);
+  const tagPressState = usePressState();
   const [findingSimilar, setFindingSimilar] = useState(false);
   const [similarPickerOpen, setSimilarPickerOpen] = useState(false);
   const [pickedTags, setPickedTags] = useState<string[]>([]);
   useFavoritesCacheVersion();
-  const [editFilter, setEditFilter] = useState("");
-  const [editOpen, setEditOpen] = useState(false);
+
   const [viewZoom, setViewZoom] = useState(1);
   const [viewPan, setViewPan] = useState({ x: 0, y: 0 });
   const viewDragRef = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(null);
   const viewContainerRef = useRef<HTMLDivElement>(null);
+  const pinchPointers = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStart = useRef<{ dist: number; zoom: number; pan: { x: number; y: number } } | null>(null);
 
   function clampViewPan(p: { x: number; y: number }, zoom: number) {
     const el = viewContainerRef.current;
@@ -94,7 +93,7 @@ export default function Lightbox({
   // Ctrl + wheel zooms the main preview in and out, keeping whatever point
   // is under the cursor fixed in place — a plain wheel keeps scrolling the
   // page as normal, only the modifier repurposes it for zoom.
-  function onViewWheel(e: React.WheelEvent) {
+  function onViewWheel(e: WheelEvent) {
     if (!e.ctrlKey) return;
     e.preventDefault();
     const el = viewContainerRef.current;
@@ -116,18 +115,56 @@ export default function Lightbox({
     setViewZoom(nextZoom);
   }
 
+  // React wheel handlers are passive, so they cannot suppress WebView zoom.
+  useEffect(() => {
+    const el = viewContainerRef.current;
+    el?.addEventListener("wheel", onViewWheel, { passive: false });
+    return () => el?.removeEventListener("wheel", onViewWheel);
+  }, [viewZoom, viewPan]);
+
+  function pinchDistance() {
+    const pts = [...pinchPointers.current.values()];
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  }
+
   function onViewPointerDown(e: React.PointerEvent) {
-    if (viewZoom <= 1) return;
+    if (e.pointerType === "touch") {
+      pinchPointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinchPointers.current.size === 2) {
+        viewDragRef.current = null;
+        pinchStart.current = { dist: pinchDistance(), zoom: viewZoom, pan: viewPan };
+        return;
+      }
+    }
+    if (viewZoom <= 1 || pinchPointers.current.size >= 2) return;
     (e.target as Element).setPointerCapture(e.pointerId);
     viewDragRef.current = { startX: e.clientX, startY: e.clientY, panX: viewPan.x, panY: viewPan.y };
   }
   function onViewPointerMove(e: React.PointerEvent) {
+    if (e.pointerType === "touch" && pinchPointers.current.has(e.pointerId)) {
+      pinchPointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (pinchStart.current && pinchPointers.current.size === 2) {
+      const dist = pinchDistance();
+      if (dist > 0 && pinchStart.current.dist > 0) {
+        const nextZoom = Math.min(
+          VIEW_MAX_ZOOM,
+          Math.max(VIEW_MIN_ZOOM, pinchStart.current.zoom * (dist / pinchStart.current.dist)),
+        );
+        setViewZoom(nextZoom);
+        setViewPan(clampViewPan(pinchStart.current.pan, nextZoom));
+      }
+      return;
+    }
     if (!viewDragRef.current) return;
     const dx = e.clientX - viewDragRef.current.startX;
     const dy = e.clientY - viewDragRef.current.startY;
     setViewPan(clampViewPan({ x: viewDragRef.current.panX + dx, y: viewDragRef.current.panY + dy }, viewZoom));
   }
-  function onViewPointerUp() {
+  function onViewPointerUp(e: React.PointerEvent) {
+    pinchPointers.current.delete(e.pointerId);
+    if (pinchPointers.current.size < 2) pinchStart.current = null;
     viewDragRef.current = null;
   }
 
@@ -199,76 +236,80 @@ export default function Lightbox({
   }
 
   useEffect(() => {
-    setDetail(wallpaper);
-    setImgLoaded(false);
-    setResolvedSrc(null);
-    setMainImageFailed(false);
-    setEditFilter("");
-    setPickedTags([]);
-    setViewZoom(1);
-    setViewPan({ x: 0, y: 0 });
+    let active = true;
     getWallpaper(wallpaper.id, apiKey)
-      .then(setDetail)
+      .then((result) => { if (active && result.id === wallpaper.id) setDetail(result); })
       .catch(() => {});
-  }, [wallpaper, apiKey]);
+    return () => { active = false; };
+  }, [wallpaper.id, apiKey]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (editOpen || e.defaultPrevented || e.target instanceof HTMLInputElement || document.querySelector("[data-action-menu]")) return;
       if (e.key === "ArrowRight" && hasMultiple) onNext();
       if (e.key === "ArrowLeft" && hasMultiple) onPrev();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, onNext, onPrev, hasMultiple]);
+  }, [editOpen, onClose, onNext, onPrev, hasMultiple]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6" onClick={onClose}>
       <motion.div
+        ref={dialog} tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         initial={{ opacity: 0, scale: 0.97 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.2 }}
-        className="glass-strong flex h-[92vh] w-[95vw] max-w-[1600px] flex-col overflow-hidden rounded-3xl md:flex-row"
+        role="dialog" aria-modal="true" aria-label={detail.resolution} className="viewer glass-strong" data-edit={editOpen}
       >
         <div
           ref={viewContainerRef}
           className="relative flex flex-1 items-center justify-center overflow-hidden touch-none"
           style={{ background: "var(--color-bg)", cursor: viewZoom > 1 ? (viewDragRef.current ? "grabbing" : "grab") : undefined }}
-          onWheel={onViewWheel}
           onPointerDown={onViewPointerDown}
           onPointerMove={onViewPointerMove}
           onPointerUp={onViewPointerUp}
           onPointerLeave={onViewPointerUp}
         >
-          {!imgLoaded && (
-            <img
-              src={getCachedThumb(detail.id) ?? detail.thumbs.large}
-              alt=""
-              className="absolute inset-0 h-full w-full scale-105 object-cover opacity-60 blur-sm"
+          {!preview.loaded && (
+            <img src={thumb}
+              alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain"
+              onError={(e) => {
+                const fallback = thumb === wallpaper.thumbs.large ? wallpaper.thumbs.original : wallpaper.thumbs.large;
+                if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+              }}
             />
           )}
-          <FallbackImage
-            sources={[...fullSources(detail), detail.thumbs.original, detail.thumbs.large]}
-            alt={detail.id}
-            priority
-            onLoad={() => setImgLoaded(true)}
-            onFallback={() => onToast(t("toast.fallback"))}
-            onResolvedSource={(url) => {
-              setResolvedSrc(url);
-              setMainImageFailed(false);
-            }}
-            onFailed={() => setMainImageFailed(true)}
-            allowManualReload
-            draggable={false}
-            className="relative z-10 h-full w-full object-contain"
-            style={{
-              filter: editFilter || undefined,
-              transform: viewZoom > 1 ? `translate(${viewPan.x}px, ${viewPan.y}px) scale(${viewZoom})` : undefined,
-              transition: viewDragRef.current ? "none" : "transform 0.1s ease-out",
-            }}
-          />
+          {preview.src && (
+            <img
+              ref={original}
+              key={preview.src}
+              src={preview.src}
+              alt={wallpaper.id}
+              onLoad={preview.onLoad}
+              onError={preview.onError}
+              crossOrigin={isTauri() ? "anonymous" : undefined}
+              fetchPriority="high"
+              decoding="async"
+              draggable={false}
+              className="relative h-full w-full object-contain"
+              style={{
+                opacity: preview.loaded ? 1 : 0,
 
+                transform: viewZoom > 1 ? `translate(${viewPan.x}px, ${viewPan.y}px) scale(${viewZoom})` : undefined,
+              }}
+            />
+          )}
+          {!preview.loaded && (
+            <div className="viewer-progress" role="status">
+              {!preview.failed && <span className="busy-ring" />}
+              {preview.failed ? t("preview.unavailable") : t("preview.loading")}
+              {preview.failed && <button type="button" className="pointer-events-auto text-accent" onClick={preview.reload}>{t("apiDown.retry")}</button>}
+            </div>
+          )}
+          <button type="button" className="photo-tool absolute right-3 top-3 z-10" onClick={preview.reload}
+            aria-label={t("crop.forceReload")} title={t("crop.forceReload")}><RotateCw size={17} /></button>
           {hasMultiple && (
             <>
               <button
@@ -276,7 +317,7 @@ export default function Lightbox({
                 onClick={onPrev}
                 aria-label={t("lightbox.prev")}
                 className="absolute left-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full shadow-lg transition-colors"
-                style={{ background: "rgba(33,26,22,0.72)", color: "var(--color-ink)" }}
+                style={{ background: "rgba(10,12,17,0.75)", color: "var(--color-ink)" }}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M15 5l-7 7 7 7" />
@@ -287,7 +328,7 @@ export default function Lightbox({
                 onClick={onNext}
                 aria-label={t("lightbox.next")}
                 className="absolute right-3 top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full shadow-lg transition-colors"
-                style={{ background: "rgba(33,26,22,0.72)", color: "var(--color-ink)" }}
+                style={{ background: "rgba(10,12,17,0.75)", color: "var(--color-ink)" }}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M9 5l7 7-7 7" />
@@ -297,12 +338,12 @@ export default function Lightbox({
           )}
         </div>
 
-        <div className="flex w-full flex-col gap-4 overflow-y-auto p-5 md:w-80">
-          <div className="flex items-center justify-between">
-            <span className="font-serif font-semibold text-heading" style={{ color: "var(--color-ink)" }}>
-              {detail.resolution}
+        <div className="viewer-info">
+          <div className="viewer-heading">
+            <span className="font-semibold text-heading" style={{ color: "var(--color-ink)" }}>
+              {detail.resolution.replace("x", " × ")}
             </span>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => openInBrowser(`https://wallhaven.cc/w/${detail.id}`)}
@@ -316,7 +357,7 @@ export default function Lightbox({
                   <path d="M10 14 21 3" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </button>
-              <button type="button" onClick={() => onToggleFavorite(detail)} aria-label={t("lightbox.favoriteHint")} title={t("lightbox.favoriteHint")}>
+              <button type="button" aria-pressed={favorite} onClick={() => onToggleFavorite(detail)} aria-label={t(favorite ? "lightbox.removeFavorite" : "lightbox.favoriteHint")} title={t(favorite ? "lightbox.removeFavorite" : "lightbox.favoriteHint")}>
                 <svg
                   width="18"
                   height="18"
@@ -336,7 +377,7 @@ export default function Lightbox({
 
           <div className="flex flex-wrap gap-2 text-xs" style={{ color: "var(--color-ink-muted)" }}>
             <span className="rounded-md border px-2 py-1 capitalize" style={{ borderColor: "var(--color-border)" }}>
-              {detail.category}
+              {t(`filter.${detail.category}`)}
             </span>
             <span className="rounded-md border px-2 py-1 uppercase" style={{ borderColor: "var(--color-border)" }}>
               {detail.purity}
@@ -347,6 +388,10 @@ export default function Lightbox({
           </div>
 
           <WallpaperActions wallpaper={detail} onToast={onToast} size="md" fill />
+          {isTauri() && <button className="studio-btn studio-open" type="button" disabled={!preview.loaded}
+            onClick={() => setEditOpen(true)} title={preview.loaded ? undefined : t(preview.failed ? "lightbox.notLoaded" : "empty.loading")}>
+            <SlidersHorizontal size={16} />{t("studio.open")}
+          </button>}
 
           <div className="flex shrink-0 gap-1.5">
             <button
@@ -431,6 +476,7 @@ export default function Lightbox({
                   e.preventDefault();
                   setTagMenu({ tag, pos: { x: e.clientX, y: e.clientY } });
                 }}
+                {...longPressHandlers(tagPressState, (pos) => setTagMenu({ tag, pos }))}
                 title={t("tag.hint")}
                 className="flex cursor-pointer items-center gap-1 rounded-full border px-2 py-1 text-xs transition-colors"
                 style={{ borderColor: "var(--color-border)", color: "var(--color-ink-muted)" }}
@@ -442,40 +488,10 @@ export default function Lightbox({
 
           <ContextMenu pos={tagMenu?.pos ?? null} actions={tagMenu ? tagMenuActions(tagMenu.tag) : []} onClose={() => setTagMenu(null)} />
 
-          {isTauri() && (
-            <div className="flex shrink-0 flex-col gap-2 border-t pt-4" style={{ borderColor: "var(--color-border)" }}>
-              <button
-                type="button"
-                onClick={() => setEditOpen((o) => !o)}
-                aria-expanded={editOpen}
-                className="flex w-full items-center justify-between text-xs font-medium uppercase tracking-wide"
-                style={{ color: "var(--color-ink-faint)" }}
-              >
-                {t("edit.title")}
-                <svg
-                  width="12"
-                  height="12"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  style={{ transform: editOpen ? "rotate(180deg)" : undefined, transition: "transform 0.15s ease-out" }}
-                >
-                  <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-
-              {editOpen &&
-                (resolvedSrc ? (
-                  <EditPanel wallpaper={detail} src={resolvedSrc} onToast={onToast} onFilterChange={setEditFilter} />
-                ) : (
-                  <p className="text-xs" style={{ color: "var(--color-ink-faint)" }}>
-                    {mainImageFailed ? t("lightbox.notLoaded") : t("empty.loading")}
-                  </p>
-                ))}
-            </div>
-          )}
         </div>
+        {editOpen && original.current && (
+          <EditPanel wallpaper={detail} source={original.current} onToast={onToast} onBack={() => setEditOpen(false)} onClose={onClose} />
+        )}
       </motion.div>
     </div>
   );
